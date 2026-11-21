@@ -1,60 +1,50 @@
-# OarkieOS (formerly Posora POS)
+# OarkieOS Business Workspace
 
-**Retail / Restaurant POS + Business Suite — v2.1 beta**
+**Version 3.0.0 beta — Retail POS + offline business management**
 
-OarkieOS is an offline-first point-of-sale app and business back-office toolkit. The original checkout app remains an archived, single-file HTML distribution. New back-office features are modular JavaScript/CSS components attached to the live homepage.
+**Public website:** https://oarkieos.vercel.app/  
+**Private GitHub:** https://github.com/findmojahid-tech/oarkiepos
 
-**Live production:** https://oarkieos.vercel.app/  
-**Source:** private GitHub repository \`findmojahid-tech/oarkiepos\`
+OarkieOS uses the existing Posora v2 checkout application and its IndexedDB records, expanded with a visible full-screen business workspace. The POS counter is available at `/pos.html` while the main `/` homepage displays the management dashboard.
 
-## v2.1 Business Suite
+## Start using it
 
-Open the live app and choose **↗ Business Suite** in the lower right. The new module works on real businesses created from the POS business menu; the **Sunday Supply demo is intentionally excluded**.
+1. Open `/pos.html` and create a real business using the existing business switcher (Sunday Supply is an unsaved demo).
+2. Add catalog items and record sales as usual.
+3. Open `/` or choose **↗ Workspace** from the POS screen.
+4. Use the expanded sidebar: Overview, POS, Orders, Invoice Studio, Inventory, Purchases, Online Orders, Suppliers, Customers, Income & Expenses, Payment Accounts, Staff & Payroll, SMS Reminders, Returns, Barcode Labels and Reports.
+5. Export **complete business JSON backup** frequently from the Reports area.
 
-This beta includes:
-- Business overview, current recorded sales and actionable low-stock/expiry alerts
-- Product cost, retail/wholesale prices and editable reorder levels
-- Supplier setup, purchase entries and purchase returns (updating the same POS stock record)
-- Supplier payable balances and partial payments
-- Customer ledger, new dues and manual collections
-- Manual income and expenses by Cash, Bank, bKash, Nagad or Card
-- Invoice-linked full/partial returns, inventory restock or damage disposition
-- Printable Code 39 barcode label sheets (A4)
-- CSV reports: sales, stock, purchases, supplier balances, customer dues, cashbook, sales returns, purchase returns and estimated product profit
-- Full original-format JSON backup, including new back-office data
+These routes share the **same browser origin and IndexedDB database**. A POS checkout and a Workspace back-office transaction cannot simultaneously edit a stale cart safely: after a back-office save, hold the cart and reload the POS.
 
-The current POS still provides barcode checkout, unit-aware products, held sales, restaurant tables/kitchen tickets, dashboard, receipt history and Studio/Ledger 58 mm, 80 mm and A4 invoice printing.
+## Implemented business features
 
-## Data safety and migration
+- **Core POS preserved:** barcode checkout, discounts, held orders, restaurant tables and kitchen tickets, cash/MFS/card payment recording, invoice history, printer animation and 58/80 mm + A4 Studio/Ledger printing.
+- **Dashboard:** recorded POS transactions, delivered online totals, outstanding COD, dues, expense totals, low-stock alerts, product expiry alerts, and 14-day actual-sales trend.
+- **Inventory & purchasing:** cost prices, retail/wholesale tiers, stock thresholds, purchases, supplier balances, supplier payments and purchase returns with transactional stock movement.
+- **CRM & accounts:** customer profiles, manual due ledger and collections; cash, bank, bKash, Nagad and card movements, opening balances and account transfers.
+- **Returns:** original POS invoice-linked returns, anti-double-refund checks and restock/damage disposition.
+- **Online orders:** manual Facebook/WhatsApp/Website/Instagram/Phone orders, shared stock reservations, order status workflow, manual courier tracking, RTO disposition, COD payout tracking and courier fee calculation.
+- **HR (offline only):** staff directory, check-in/out attendance, monthly payroll and posted salary payments.
+- **Reminders:** draft due SMS on a compatible device and export a due reminder CSV to an approved gateway. Sending SMS automatically is *not* implemented.
+- **Invoices:** additional branded Invoice Studio preview, A4 print, high-resolution PNG image export, native image sharing where supported and editable business address/phone/footer.
+- **Reports:** 74 actual-record-based report definitions covering sales, product/category revenue, inventory, expiries, purchases, customer/supplier balances, finance, staff, returns, online delivery and estimated profit. Search, date-filtered views when date columns exist, print, Excel-compatible CSV and PNG exports. Reports with no data show no records rather than fabricated values.
+- **Mobile PWA beta:** web app manifest, installable interface and static asset service worker for offline use, subject to device compatibility.
 
-**This is not yet a cloud multi-tenant system.** Every business is stored in the browser's IndexedDB. Business profiles in the same browser are not password-protected; a different device will not automatically synchronize data.
+## Data protection
 
-The Suite saves its additional data in the existing \`posora-offline-register\` IndexedDB store under the business record's \`backOffice\` property. Purchases, supplier returns and sales returns update stock in that same atomic IndexedDB transaction; the POS business \`revision\` is incremented.
+**No cloud login or multi-tenant backend has been implemented.** Each browser has its own independent IndexedDB businesses. Data does not automatically sync to other devices. Switching businesses in one browser is not a secure role boundary.
 
-**After every Business Suite save, hold or complete any open POS cart and reload the page**. This synchronizes the existing React checkout's cached state. Do not bypass a revision warning by resetting data.
+The same local data persists across `/` and `/pos.html` on the OarkieOS domain. Offline `file://` usage of the older standalone Posora-POS.html can have a different storage origin from the website; use an exported business backup to migrate.
 
-Use **Business Suite → Reports → Download complete business JSON** regularly, and store backups outside the browser. New v2.1 backup exports include the \`backOffice\` property, and the current live import flow preserves it on restore.
+Never put real customer backups, keys, SMS credentials or payment records into this GitHub repository. Preserve a second offline backup and test restore on a spare browser.
 
-Upgrading an older offline \`Posora-POS.html\` file does **not** automatically install the new Suite. The independent legacy file remains the v2.0 backup release.
+## Local development & verification
 
-## Testing
+Run `npm test` for syntax checks and deterministic accounting/stock/report/receipt safety tests; `npm run build` produces the static `public/` distribution. CI builds the branch through Vercel.
 
-Run \`npm test\` to validate the existing inline POS JavaScript, modular scripts, money calculations, purchase/return constraints, supplier credits, barcode patterns and backup integration.
+**Still needing live device/browser QA:** full checkout and back-office E2E browser testing, restore between fresh profiles, USB/Bluetooth scanner, A4 and 58/80mm printer hardware, mobile PWA home-screen behavior.
 
-Run \`npm run build\` to produce the deployable \`public/\` folder. Vercel uses \`public\` as its static output.
+**Not yet implemented:** secure server-side user roles, account authentication, real cloud synchronization, native Android/iOS app, real bulk SMS gateway, live courier booking API, direct WooCommerce/Shopify connectors, verified bank statements, historical FIFO COGS, tax-certified accounting, automatic invoice exchange workflow and production-scale tenant billing.
 
-## Important beta limitations
-
-- No SaaS login, staff permissions, authenticated cloud tenancy or cross-device sync yet.
-- POS invoice totals currently do not include standalone Business Suite supplier/customer ledger entries.
-- Returns are recorded separately, with refunds not automatically transferred through external payment providers. Original POS analytics remain gross-sales based.
-- Product profit is an estimate from **current** purchase cost, not historical cost layers.
-- Customer due transactions in the Suite are manual entries; they are not automatically created from existing POS cash sales.
-- Expiry dates currently apply per product, not lot/batch.
-- SMS gateways, payroll, native mobile apps, courier APIs, online storefront orders, account reconciliation and 40+ certified reports are **not yet shipped**.
-- Physical 58/80 mm printer and barcode scanner / barcode label verification remain pending.
-- Keep original source workspace (unbundled React/TS, assets and build configuration) separately if available. This GitHub repo still includes the distributable HTML bundle, not its original editable React project.
-
-The next modules should include purchase-cost history, sales credit checkout integration, due settlement, secure authentication, cloud isolation and e-commerce fulfillment.
-
-See \`docs/ROADMAP.md\`.
+This version is a tested beta, **not a fully validated commercial SaaS**. See `docs/ROADMAP.md` for release gates.
