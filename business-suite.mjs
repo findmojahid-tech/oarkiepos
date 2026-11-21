@@ -1,13 +1,14 @@
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
-  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn
+  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
+  recordPurchaseReturn, code39Svg
 } from "./business-core.mjs";
 
 const TABS = [
   ["overview","Overview"],["catalog","Stock & pricing"],["purchases","Purchases"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
-  ["returns","Returns"],["reports","Reports"]
+  ["returns","Returns"],["labels","Barcode labels"],["reports","Reports"]
 ];
 const rootHost = document.createElement("div");
 rootHost.id = "oarkieos-business-suite";
@@ -53,7 +54,7 @@ const warnReload = () => {
 };
 async function load(initial=false, requestedId=null) {
   shops = await listShops();
-  const id = requestedId || shop?.shop?.id || readActiveId();
+  const id = requestedId || readActiveId() || shop?.shop?.id;
   const selected = shops.find(s=>s.id===id) || shops[0];
   shop = selected ? await readShop(selected.id) : null;
   sales = selected ? await readSales(selected.id) : [];
@@ -107,8 +108,15 @@ function purchases() {
     field("Reference / note","note","text","",'maxlength="240"')+
     submit("Record purchase & restock")+'</form>';
   const entries=s.purchases.slice(0,60).map(p=>[safe(date(p.at)),safe(p.productName),qtyText(p.qty),amountText(p.total),amountText(p.total-p.paid)]);
-  return box("Purchase entry",form,"Updates the original POS stock and creates a supplier payable in one transaction.")+
-    box("Purchase history",rows(["Date","Product","Qty","Total","Initial due"],entries));
+  const purchaseReturn = !s.purchases.length?foot("Record a purchase before returning stock to suppliers."):
+    '<form class="form-grid" data-form="purchaseReturn">'+
+      select("Purchase","purchaseId",s.purchases.slice(0,100).map(x=>[x.id,x.productName+" · "+date(x.at)+" · "+qtyText(x.qty)]))+
+      field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required')+
+      field("Reason","reason","text","",'maxlength="160"')+submit("Return goods to supplier")+"</form>";
+  return box("Purchase entry",form,"Updates POS stock and supplier payables atomically.")+
+    box("Purchase history",rows(["Date","Product","Qty","Total","Initial due"],entries))+
+    box("Purchase return",purchaseReturn,"Reduces available stock and creates supplier credit. Only stock still on hand may be returned.")+
+    box("Supplier returns",rows(["Date","Product","Qty","Credit"],s.purchaseReturns.slice(0,30).map(x=>[safe(date(x.at)),safe(x.productName),qtyText(x.qty),amountText(x.credit)])));
 }
 function suppliers() {
   const s=suite();
@@ -173,6 +181,36 @@ function returns() {
     box("Return history",rows(["Date","Invoice","Product","Quantity","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
     foot("Original receipts remain immutable. Return adjustments appear in Business Suite reports; legacy POS analytics still show gross sales.");
 }
+
+function labels(){
+  const available=shop.products.filter(p=>p.sku&&p.sku.trim());
+  const form=!available.length?foot("Add SKU / barcode text to products in the POS Catalog first."):
+   '<form data-form="labels" class="form-grid">'+
+     select("Product / SKU","productId",available.map(p=>[p.id,productLabel(p)]))+
+     field("Label count","count","number",6,'min="1" max="90" step="1" required')+
+     submit("Open printable labels")+"</form>";
+  return box("Barcode label printer",form,
+    "Standard Code 39 with start/stop guards. A4 grid labels. Use a supported SKU, then print at 100% scale.")+
+    foot("Scannability depends on printer resolution, paper and SKU length. Test labels with the actual scanner before commercial use.");
+}
+function printLabels(form){
+  const f=Object.fromEntries(new FormData(form).entries());
+  const p=shop.products.find(x=>x.id===f.productId);
+  if(!p)throw new Error("Product not found.");
+  const count=Number(f.count);
+  if(!Number.isInteger(count)||count<1||count>90)throw new Error("Use between 1 and 90 labels.");
+  const svg=code39Svg(p.sku);
+  const cell='<div class="label"><div class="brandline">'+safe(shop.shop.name)+'</div><div class="name">'+safe(p.name)+'</div><div class="barcode">'+svg+'</div><div class="footline"><span>'+safe(p.sku.toUpperCase())+'</span><b>'+amountText(p.price)+'</b></div></div>';
+  const popup=window.open("","_blank");
+  if(!popup)throw new Error("Allow pop-ups for the printable label sheet.");
+  const css='@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;color:#111}.grid{display:grid;grid-template-columns:repeat(3,58mm);gap:3mm 4mm}.label{width:58mm;height:27mm;border:1px dashed #ddd;overflow:hidden;padding:2.2mm 2.5mm;page-break-inside:avoid;break-inside:avoid}.brandline{font-size:7px;color:#777;white-space:nowrap}.name{font-size:10px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1mm 0}.barcode svg{display:block;width:100%;height:11mm}.footline{display:flex;justify-content:space-between;font-size:8px;margin-top:1mm}.footline b{font-size:10px}@media screen{body{background:#f7f8f6;padding:20px}.label{background:white}}';
+  popup.document.open();
+  popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(shop.shop.name)+' Labels</title><style>'+css+'</style></head><body><div class="grid">'+Array(count).fill(cell).join("")+'</div></body></html>');
+  popup.document.close();
+  popup.focus();
+  popup.setTimeout(()=>{try{popup.print();}catch{}},500);
+}
+
 function reports() {
   const s=suite();
   const costOfGoods = sales.reduce((sum, sale) => sum + sale.lines.reduce((t,l) => t + Math.round((s.catalog[l.id]?.cost||0)*l.qty/1000),0),0);
@@ -183,7 +221,7 @@ function reports() {
   const blocks=[["Gross POS sales",summary.grossSales],["Returns / refunds",-summary.returns],["Net sales",net],["Estimated cost of goods",-costOfGoods+returnedCost],["Estimated gross margin",grossMargin],["After recorded expenses",afterExpenses]];
   return '<div class="metrics">'+blocks.map(([label,v])=>'<div class="metric"><span>'+safe(label)+'</span><strong>'+amountText(v)+'</strong></div>').join("")+'</div>'+
     box("Download CSV reports",'<div class="report-actions">'+
-      [["sales","Sales"],["inventory","Inventory"],["purchases","Purchases"],["suppliers","Supplier balances"],["customers","Customer dues"],["cashbook","Income & expenses"],["returns","Returns"],["profit","Product profit estimate"]]
+      [["sales","Sales"],["inventory","Inventory"],["purchases","Purchases"],["suppliers","Supplier balances"],["customers","Customer dues"],["cashbook","Income & expenses"],["returns","Returns"],["purchaseReturns","Purchase returns"],["profit","Product profit estimate"]]
         .map(([id,label])=>button(label+" ↓","export-"+id)).join("")+'</div>',
       "Exports open in Excel or Sheets. CSV includes all records in the selected business.")+
     box("Full business backup",'<div class="report-actions">'+button("Download complete business JSON","backup","primary")+'</div>'+
@@ -193,7 +231,7 @@ function reports() {
 }
 function content() {
   if (!shop) return '<div class="main-area"><section class="panel"><h2>No business yet</h2><p>Create a business from the POS business menu, then reopen Business Suite. Sunday Supply is a demo and is not included.</p>'+button("Refresh","refresh","primary")+'</section></div>';
-  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="returns"?returns():reports();
+  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="returns"?returns():tab==="labels"?labels():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">MANAGEMENT</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+safe(label)+'</button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
@@ -229,6 +267,7 @@ function reportRows(which) {
     customers:["Customer","Phone","Manual due"],
     cashbook:["Date","Type","Account","Category","Note","Amount"],
     returns:["Date","Invoice","Product","Qty","Refund","Restock","Reason"],
+    purchaseReturns:["Date","Supplier","Product","Qty","Credit","Reason"],
     profit:["Product","Sold qty","Revenue pre discounts","Estimated COGS","Estimated gross margin"]
   };
   const d = which==="sales"?sales.map(x=>[date(x.created),x.serial,x.customer||"Walk-in",x.method,(x.total/100).toFixed(2),(saleRefund(s,x.id)/100).toFixed(2),((x.total-saleRefund(s,x.id))/100).toFixed(2)]):
@@ -238,6 +277,7 @@ function reportRows(which) {
     which==="customers"?s.customers.map(x=>[x.name,x.phone||"",(customerDue(s,x.id)/100).toFixed(2)]):
     which==="cashbook"?s.cashbook.map(x=>[date(x.at),x.kind,x.account,x.category,x.note||"",(x.amount/100).toFixed(2)]):
     which==="returns"?s.returns.map(x=>[date(x.at),x.saleSerial,x.productName,qtyText(x.qty),(x.refund/100).toFixed(2),x.restock?"yes":"no",x.reason||""]):
+    which==="purchaseReturns"?s.purchaseReturns.map(x=>[date(x.at),s.suppliers.find(v=>v.id===x.supplierId)?.name||"",x.productName,qtyText(x.qty),(x.credit/100).toFixed(2),x.reason||""]):
     shop.products.map(p=>{
       const lines=sales.flatMap(x=>x.lines.filter(l=>l.id===p.id));
       const sold=lines.reduce((a,x)=>a+x.qty,0), gross=lines.reduce((a,x)=>a+x.amount,0);
@@ -292,6 +332,8 @@ async function handleForm(form) {
       s.supplierPayments.unshift({id:makeId(),at:Date.now(),supplierId:supplier.id,amount,method:f.method});
     } else if(type==="purchase") {
       recordPurchase(st,s,f); stockTouched=true;
+    } else if(type==="purchaseReturn") {
+      recordPurchaseReturn(st,s,f.purchaseId,f.quantity,f.reason);stockTouched=true;
     } else if(type==="customerLedger") {
       if(!s.customers.some(x=>x.id===f.customerId)) throw new Error("Customer missing.");
       if(!["due","collection"].includes(f.kind)) throw new Error("Invalid ledger entry.");
@@ -354,6 +396,7 @@ app.addEventListener("submit",async event=>{
   const form=event.target.closest("form[data-form]");
   if(!form)return;
   event.preventDefault();if(busy||!shop)return;
+  if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
   busy=true;error="";flash="";render();
   try{await handleForm(form);}catch(e){error=e.message||String(e);}
   finally{busy=false;render();}
