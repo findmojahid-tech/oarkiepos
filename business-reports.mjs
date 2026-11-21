@@ -169,7 +169,7 @@ r("online-rto","E-commerce","RTO / cancelled parcels",["Date","Customer","Produc
 r("online-courier","E-commerce","Courier shipment summary",["Courier","Orders","Order BDT"],
  c=>arows(group(c.suite.onlineOrders.filter(x=>x.courier!=="Not assigned"),x=>x.courier,x=>x.total)).rows),
 r("online-cod-dues","E-commerce","COD receivables awaiting payout",["Customer","Courier","Order total BDT","Outstanding BDT"],
- c=>c.suite.onlineOrders.filter(x=>x.payment==="COD"&&x.status==="Delivered").map(x=>[x.customer,x.courier,money(x.total),money(Math.max(0,x.total-c.suite.codSettlements.filter(z=>z.orderId===x.id).reduce((a,z)=>a+z.gross,0))]).filter(x=>Number(x[3])>0)),
+ c=>c.suite.onlineOrders.filter(x=>x.payment==="COD"&&x.status==="Delivered").map(x=>[x.customer,x.courier,money(x.total),money(Math.max(0,x.total-c.suite.codSettlements.filter(z=>z.orderId===x.id).reduce((a,z)=>a+z.gross,0)))]).filter(x=>Number(x[3])>0)),
 r("online-payouts","E-commerce","Received courier COD settlements",["Date","Courier","Gross BDT","Fee BDT","Net BDT","Account"],
  c=>c.suite.codSettlements.map(x=>[fmtDate(x.at),x.courier,money(x.gross),money(x.fee),money(x.net),x.account])),
 r("online-payout-fees","E-commerce","Courier fees by provider",["Courier","Settlements","Fee BDT"],
