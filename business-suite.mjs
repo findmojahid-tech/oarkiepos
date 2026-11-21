@@ -161,6 +161,7 @@ function customers() {
   const form=!s.customers.length?foot("Add a customer first."):'<form class="form-grid" data-form="customerLedger">'+
     select("Customer","customerId",s.customers.map(x=>[x.id,x.name]))+
     select("Entry type","kind",[["due","New due / credit"],["collection","Due collection"]])+
+    select("Payment account (collection)","account",ACCOUNTS.map(a=>[a,a]))+
     field("Amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
     field("Reference / note","note","text","",'maxlength="160"')+submit("Save ledger entry")+'</form>';
   const profiles=s.customers.map(x=>{
@@ -430,12 +431,25 @@ async function handleForm(form) {
       recordPurchase(st,s,f); stockTouched=true;
     } else if(type==="purchaseReturn") {
       recordPurchaseReturn(st,s,f.purchaseId,f.quantity,f.reason);stockTouched=true;
+    } else if(type==="opening") {
+      if(!ACCOUNTS.includes(f.account))throw new Error("Invalid account.");
+      s.accountOpening[f.account]=cents(f.opening);
+    } else if(type==="transfer") {
+      recordTransfer(s,f);
+    } else if(type==="staff") {
+      recordStaff(s,f);
+    } else if(type==="attendance") {
+      if(f.action==="in")checkStaffIn(s,f.staffId,f.date);
+      else if(f.action==="out")checkStaffOut(s,f.staffId,f.date);
+      else throw new Error("Invalid attendance action.");
+    } else if(type==="payroll") {
+      recordPayroll(s,f);
     } else if(type==="customerLedger") {
       if(!s.customers.some(x=>x.id===f.customerId)) throw new Error("Customer missing.");
       if(!["due","collection"].includes(f.kind)) throw new Error("Invalid ledger entry.");
       const amount=requirePositiveAmount(f.amount);
       if(f.kind==="collection"&&amount>customerDue(s,f.customerId)) throw new Error("Collection exceeds outstanding balance.");
-      s.customerLedger.unshift({id:makeId(),at:Date.now(),customerId:f.customerId,kind:f.kind,amount,note:String(f.note||"").slice(0,160)});
+      s.customerLedger.unshift({id:makeId(),at:Date.now(),customerId:f.customerId,kind:f.kind,account:f.account||"Cash",amount,note:String(f.note||"").slice(0,160)});
     } else if(type==="cashbook") {
       if(!["expense","income"].includes(f.kind)) throw new Error("Invalid entry.");
       if(!["Cash","Bank","bKash","Nagad","Card"].includes(f.account)) throw new Error("Invalid account.");
@@ -473,6 +487,12 @@ app.addEventListener("click",async event=>{
   if(action==="reload"){window.location.reload();return;}
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
+  if(action==="sms-export"){downloadReminders();return;}
+  if(action.startsWith("sms-")){
+    const person=suite().customers.find(x=>x.id===action.slice(4));
+    if(!person||!person.phone||customerDue(suite(),person.id)<=0){error="No valid customer due and phone for this reminder.";render();return;}
+    window.location.href="sms:"+encodeURIComponent(person.phone)+"?body="+encodeURIComponent(reminderText(person));return;
+  }
   if(action.startsWith("export-")){exportReport(action.slice(7));return;}
   if(action==="retail"||action==="wholesale"){
     busy=true;error="";render();
