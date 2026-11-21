@@ -234,3 +234,32 @@ export function recordPurchaseReturn(state, suite, purchaseId, quantity, reason 
   suite.purchaseReturns.unshift(entry);
   return entry;
 }
+
+/* Code 39 narrow/wide patterns. Printed labels require a physical scanner test. */
+export const CODE39 = Object.freeze({
+ "0":"nnnwwnwnn","1":"wnnwnnnnw","2":"nnwwnnnnw","3":"wnwwnnnnn","4":"nnnwwnnnw",
+ "5":"wnnwwnnnn","6":"nnwwwnnnn","7":"nnnwnnwnw","8":"wnnwnnwnn","9":"nnwwnnwnn",
+ "A":"wnnnnwnnw","B":"nnwnnwnnw","C":"wnwnnwnnn","D":"nnnnwwnnw","E":"wnnnwwnnn",
+ "F":"nnwnwwnnn","G":"nnnnnwwnw","H":"wnnnnwwnn","I":"nnwnnwwnn","J":"nnnnwwwnn",
+ "K":"wnnnnnnww","L":"nnwnnnnww","M":"wnwnnnnwn","N":"nnnnwnnww","O":"wnnnwnnwn",
+ "P":"nnwnwnnwn","Q":"nnnnnnwww","R":"wnnnnnwwn","S":"nnwnnnwwn","T":"nnnnwnwwn",
+ "U":"wwnnnnnnw","V":"nwwnnnnnw","W":"wwwnnnnnn","X":"nwnnwnnnw","Y":"wwnnwnnnn",
+ "Z":"nwwnwnnnn","-":"nwnnnnwnw",".":"wwnnnnwnn"," ":"nwwnnnwnn",
+ "$":"nwnwnwnnn","/":"nwnwnnnwn","+":"nwnnnwnwn","%":"nnnwnwnwn","*":"nwnnwnwnn"
+});
+export function code39Svg(input) {
+ const text=String(input||"").trim().toUpperCase();
+ if(!text || text.length>28 || !/^[A-Z0-9 .$/+%-]+$/.test(text)) throw new Error("Barcode supports up to 28 Code 39 characters (A-Z, digits and - . $ / + %).");
+ let x=12, bars="";
+ for(const ch of "*"+text+"*"){
+   const pattern=CODE39[ch];
+   if(!pattern) throw new Error("Unsupported Code 39 character.");
+   for(let i=0;i<9;i++){
+     const width=pattern[i]==="w"?3:1;
+     if(i%2===0) bars+='<rect x="'+x+'" y="0" width="'+width+'" height="42" fill="#000"/>';
+     x+=width;
+   }
+   x+=1;
+ }
+ return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Code 39 barcode" viewBox="0 0 '+(x+12)+' 42" preserveAspectRatio="none">'+bars+'</svg>';
+}
