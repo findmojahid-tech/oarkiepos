@@ -13,6 +13,7 @@ export const blankSuite = () => ({
   catalog: {},
   suppliers: [],
   purchases: [],
+  purchaseReturns: [],
   supplierPayments: [],
   customers: [],
   customerLedger: [],
@@ -51,6 +52,7 @@ export function amountText(n) {
 }
 export function supplierDue(s, id) {
   return s.purchases.filter(x => x.supplierId === id).reduce((a, x) => a + x.total - x.paid, 0)
+    - s.purchaseReturns.filter(x => x.supplierId === id).reduce((a, x) => a + x.credit, 0)
     - s.supplierPayments.filter(x => x.supplierId === id).reduce((a, x) => a + x.amount, 0);
 }
 export function customerDue(s, id) {
@@ -201,6 +203,8 @@ export function recordReturn(state, suite, sale, details) {
   const qty = milli(details.quantity, line.unit);
   if (qty > returnableQty(suite, sale, line.id)) throw new Error("Return quantity exceeds unsurrendered quantity.");
   const refund = cents(details.refund);
+  const maxLineRefund = Math.round(line.amount * qty / line.qty * (sale.subtotal ? sale.total / sale.subtotal : 0));
+  if (refund > maxLineRefund + 1) throw new Error("Refund exceeds the adjusted value of returned items.");
   if (refund > sale.total - saleRefund(suite, sale.id)) throw new Error("Refund exceeds remaining invoice payment.");
   if (!refund && details.restock !== false) throw new Error("Enter an explicit refund amount (or mark as damaged and zero refund).");
   const p = state.products.find(x => x.id === line.id);
@@ -213,5 +217,20 @@ export function recordReturn(state, suite, sale, details) {
   }
   const entry = {id: makeId(), at: Date.now(), saleId: sale.id, saleSerial: sale.serial, productId: line.id, productName: line.name, qty, refund, restock: Boolean(details.restock), reason: String(details.reason || "").slice(0, 120)};
   suite.returns.unshift(entry);
+  return entry;
+}
+
+export function recordPurchaseReturn(state, suite, purchaseId, quantity, reason = "") {
+  const purchase=suite.purchases.find(x=>x.id===purchaseId);
+  if (!purchase) throw new Error("Purchase record not found.");
+  const product=requireProduct(state,purchase.productId);
+  const qty=milli(quantity,product.unit);
+  const already=suite.purchaseReturns.filter(x=>x.purchaseId===purchaseId).reduce((a,x)=>a+x.qty,0);
+  if(qty > purchase.qty - already) throw new Error("Return exceeds the unreturned purchase quantity.");
+  if(product.stock===null || product.stock < qty) throw new Error("Available stock is insufficient for this supplier return.");
+  const credit=Math.round(qty*purchase.cost/1000);
+  product.stock -= qty;
+  const entry={id:makeId(),at:Date.now(),supplierId:purchase.supplierId,purchaseId,productId:product.id,productName:product.name,qty,credit,reason:String(reason).slice(0,160)};
+  suite.purchaseReturns.unshift(entry);
   return entry;
 }
