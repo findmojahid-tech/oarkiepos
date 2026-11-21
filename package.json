@@ -1,0 +1,14 @@
+{
+  "name": "oarkieos-business-suite",
+  "private": true,
+  "version": "2.1.0-beta.1",
+  "type": "module",
+  "description": "Offline-first point-of-sale distribution and OarkieOS business suite",
+  "scripts": {
+    "test": "node --check business-core.mjs && node --check business-suite.mjs && node --test tests/*.test.mjs",
+    "build": "npm test && node scripts/build-static.mjs"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
