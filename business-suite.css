@@ -191,3 +191,33 @@ button.close{color:#994e49}
 .online-form{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:980px){.online-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.trend{padding:16px}.trend svg{height:125px}.trend-head>span{font-size:16px}.online-form{grid-template-columns:1fr 1fr}.online-form .field:nth-child(5),.online-form .field:nth-child(7){grid-column:1 / -1}}
+
+/* Branded invoice studio — receipt content is real original sales data */
+.invoice-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
+.invoice-stage{background:#edf1e9;border:1px solid #dde7d9;border-radius:18px;padding:34px 20px;margin:14px 0 18px;display:grid;place-items:center}
+.invoice-paper{background:#fff;border-radius:4px;width:min(680px,100%);padding:46px 48px;color:#243124;box-shadow:0 16px 50px #243e1b16}
+.invoice-top{display:flex;align-items:center;gap:15px;padding-bottom:25px;border-bottom:1px solid #dfe9db}
+.invoice-monogram{height:58px;width:58px;border-radius:15px;background:#daecd3;display:grid;place-items:center;color:#386336;font-size:29px;font-weight:800}
+.invoice-top h2{font-size:25px;font-weight:790;letter-spacing:-.045em;margin:0 0 4px;color:#273527}
+.invoice-top p{font-size:11px;color:#8a9889;margin:2px 0}
+.invoice-paid{display:inline-block;align-self:flex-start;margin-left:auto;background:#e9f5e5;color:#4c8049;border-radius:6px;padding:8px 10px;font-weight:750;font-size:9px;letter-spacing:.08em}
+.invoice-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:27px 0 30px}
+.invoice-meta small{display:block;color:#9fa69d;font-size:9px;letter-spacing:.065em;margin-bottom:7px}
+.invoice-meta strong{display:block;font-size:13px;color:#2f3d30;font-weight:750}
+.invoice-lines{width:100%;border-collapse:collapse;white-space:normal}
+.invoice-lines th{background:#f4f8f1;text-align:left;color:#81917d;padding:13px 10px;font-size:9px;letter-spacing:.055em}
+.invoice-lines th.right,.invoice-lines td.right{text-align:right}
+.invoice-lines td{border-bottom:1px solid #eff2ed;padding:14px 10px;color:#4d594a;font-size:12px;vertical-align:top}
+.invoice-lines td strong{font-size:12px;color:#293529;font-weight:690}
+.invoice-lines td small{display:block;font-size:10px;margin-top:4px;color:#a0a99e}
+.invoice-summary{max-width:290px;margin:24px 0 0 auto}
+.invoice-summary>div{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:9px 0;font-size:12px;color:#798575}
+.invoice-summary strong{color:#2a3529;font-size:12px}
+.invoice-summary>.invoice-grand{border-top:2px solid #334b33;margin-top:9px;padding:16px 0;font-weight:790;color:#2d402d}
+.invoice-summary>.invoice-grand strong{font-size:22px;color:#2f4f2e;letter-spacing:-.035em}
+.invoice-summary>.invoice-refunds{color:#a66050}
+.invoice-thanks{text-align:center;margin-top:54px;border-top:1px dashed #dbe6d8;padding-top:26px}
+.invoice-thanks strong{font-size:12px;letter-spacing:.05em;color:#5c8554}
+.invoice-thanks p{font-size:11px;line-height:1.7;color:#9aa497;margin:8px 0 26px}
+.invoice-thanks span{font-size:10px;color:#b6beb3}
+@media(max-width:680px){.invoice-stage{padding:14px 8px}.invoice-paper{padding:23px 17px}.invoice-top{gap:8px}.invoice-monogram{height:44px;width:44px;font-size:22px}.invoice-top h2{font-size:17px}.invoice-meta{gap:10px}.invoice-meta strong{font-size:11px}.invoice-lines th,.invoice-lines td{padding:11px 5px;font-size:10px}.invoice-summary>.invoice-grand strong{font-size:17px}}
