@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "OarkieOS Business Workspace",
+  "short_name": "OarkieOS",
+  "description": "Offline-first POS and business management",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f8f6",
+  "theme_color": "#1d291f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
