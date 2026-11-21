@@ -23,6 +23,8 @@ export const blankSuite = () => ({
   attendance: [],
   payroll: [],
   transfers: [],
+  onlineOrders: [],
+  codSettlements: [],
   accountOpening: {},
   pricingMode: "retail"
 });
@@ -339,7 +341,88 @@ export function accountMovement(suite,sales,account){
     - suite.purchases.filter(x=>norm(x.method||"Cash")===norm(account)).reduce((sum,x)=>sum-x.paid,0);
   const collections=suite.customerLedger.filter(x=>x.kind==="collection"&&norm(x.account||"Cash")===norm(account)).reduce((sum,x)=>sum+x.amount,0);
   const refunds=suite.returns.filter(x=>norm(x.refundAccount||"Cash")===norm(account)).reduce((sum,x)=>sum-x.refund,0);
+  const onlinePaid=suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&norm(x.account||"bKash")===norm(account)&&x.status!=="Cancelled").reduce((sum,x)=>sum+x.paid,0);
+  const cod=suite.codSettlements.filter(x=>norm(x.account||"Bank")===norm(account)).reduce((sum,x)=>sum+x.net,0);
   const transfers=suite.transfers.reduce((sum,x)=>sum+(x.to===account?x.amount:0)-(x.from===account?x.amount:0),0);
   const opening=Number(suite.accountOpening?.[account]||0);
-  return {opening,sold,other,supplier,collections,refunds,transfers,recorded:opening+sold+other+supplier+collections+refunds+transfers};
+  return {opening,sold,other,supplier,collections,refunds,onlinePaid,cod,transfers,recorded:opening+sold+other+supplier+collections+refunds+onlinePaid+cod+transfers};
+}
+
+
+/**
+ * Manual e-commerce order fulfillment; no courier API or payment verification.
+ * Reserved stock is debited at order creation and restored exactly once if cancelled.
+ */
+export const ONLINE_CHANNELS = Object.freeze(["Facebook","WhatsApp","Website","Instagram","Phone","Other"]);
+export const ONLINE_STATUS = Object.freeze(["New","Confirmed","Packed","Shipped","Delivered","Cancelled"]);
+export const COURIERS = Object.freeze(["Not assigned","Steadfast","Pathao","REDX","Other"]);
+export function createOnlineOrder(state,suite,d) {
+ const product=requireProduct(state,d.productId);
+ if(product.unit==="service"||product.unit==="hour")throw new Error("Choose a physical stock item.");
+ const qty=milli(d.quantity,product.unit);
+ const channel=String(d.channel||"Facebook"),payment=String(d.payment||"COD");
+ if(!ONLINE_CHANNELS.includes(channel))throw new Error("Unknown sales channel.");
+ if(!["COD","Prepaid"].includes(payment))throw new Error("Invalid payment type.");
+ const unitPrice=cents(d.unitPrice ?? (product.price/100));
+ const shipping=cents(d.shipping||0),discount=cents(d.discount||0);
+ const amount=Math.round(qty*unitPrice/1000);
+ const total=amount+shipping-discount;
+ if(total<0)throw new Error("Discount exceeds merchandise and delivery total.");
+ const paid=payment==="Prepaid"?cents(d.paid||0):0;
+ if(paid>total)throw new Error("Paid amount exceeds online order total.");
+ const account=String(d.account||"bKash");
+ if(!ACCOUNTS.includes(account))throw new Error("Invalid payment account.");
+ const name=requireName(d.customer,"Customer name"),phone=String(d.phone||"").trim();
+ if(phone.length<7||phone.length>30)throw new Error("Enter a valid contact number.");
+ const address=requireName(d.address,"Delivery address");
+ if(product.stock!==null&&product.stock<qty)throw new Error("Not enough stock. No online order created.");
+ if(product.stock!==null)product.stock-=qty;
+ const order={id:makeId(),at:Date.now(),channel,customer:name,phone,address,productId:product.id,productName:product.name,sku:product.sku,unit:product.unit,
+   qty,unitPrice,amount,shipping,discount,total,payment,paid,account,stockReserved:product.stock!==null,
+   status:"New",courier:"Not assigned",tracking:"",remarks:String(d.remarks||"").slice(0,240),events:[{status:"New",at:Date.now()}]};
+ suite.onlineOrders.unshift(order);
+ return order;
+}
+export function updateOnlineOrder(state,suite,orderId,next,courier="Not assigned",tracking="") {
+ const order=suite.onlineOrders.find(o=>o.id===orderId);
+ if(!order)throw new Error("Order not found.");
+ const allowed={
+  New:["Confirmed","Cancelled"],Confirmed:["Packed","Cancelled"],Packed:["Shipped","Cancelled"],
+  Shipped:["Delivered"],Delivered:[],Cancelled:[]
+ };
+ if(!allowed[order.status]?.includes(next))throw new Error("Invalid order transition. Follow the fulfillment sequence.");
+ if(next==="Shipped"){
+   if(!COURIERS.includes(courier)||courier==="Not assigned")throw new Error("Select a courier.");
+   if(!String(tracking||"").trim())throw new Error("Enter tracking reference for shipped parcels.");
+   order.courier=courier;order.tracking=String(tracking).trim().slice(0,120);
+ }
+ if(next==="Cancelled"&&order.stockReserved){
+   const product=state.products.find(x=>x.id===order.productId);
+   if(product&&product.stock!==null){
+     if(product.stock+order.qty>999999999)throw new Error("Stock capacity exceeded. Investigate manually.");
+     product.stock+=order.qty;
+   }
+   order.stockReserved=false;
+ }
+ order.status=next;
+ order.events.push({status:next,at:Date.now()});
+ return order;
+}
+export function recordCodSettlement(suite,orderId,details){
+ const order=suite.onlineOrders.find(o=>o.id===orderId);
+ if(!order||order.payment!=="COD"||order.status!=="Delivered")throw new Error("Only delivered COD orders can be settled.");
+ const gross=requirePositiveAmount(details.gross),fee=cents(details.fee||0);
+ if(fee>gross)throw new Error("Courier fee cannot exceed settled amount.");
+ const collected=suite.codSettlements.filter(x=>x.orderId===order.id).reduce((a,x)=>a+x.gross,0);
+ if(gross>order.total-collected)throw new Error("Settlement exceeds remaining COD receivable.");
+ const account=String(details.account||"Bank");
+ if(!ACCOUNTS.includes(account))throw new Error("Invalid receiving account.");
+ const item={id:makeId(),at:Date.now(),orderId:order.id,courier:order.courier,gross,fee,net:gross-fee,account,reference:String(details.reference||"").slice(0,160)};
+ suite.codSettlements.unshift(item);
+ return item;
+}
+export function remainingCod(suite,orderId){
+ const order=suite.onlineOrders.find(o=>o.id===orderId);
+ if(!order||order.payment!=="COD")return 0;
+ return Math.max(0,order.total-suite.codSettlements.filter(x=>x.orderId===order.id).reduce((sum,x)=>sum+x.gross,0));
 }
