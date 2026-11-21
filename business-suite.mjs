@@ -2,13 +2,14 @@ import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
-  recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth
+  recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
+  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 
 const TABS = [
   ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],
-  ["catalog","Inventory & pricing"],["purchases","Purchases"],
+  ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
   ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
   ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"]
@@ -20,6 +21,7 @@ const NAV_PATHS = {
  orders:"M7 3h10l4 4v14H3V3h4zm-1 8h12m-12 4h12",
  catalog:"M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0 8 4 8-4m-8 4v10",
  purchases:"M3 4h2l2 11h12l2-8H6m3 12h.01M18 19h.01",
+ online:"M3 5h18v14H3V5zM7 9h10m-10 4h6m4 0h2",
  suppliers:"M3 7l9-4 9 4v10l-9 4-9-4V7zm9 4v10",
  customers:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m13-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3 4a4 4 0 0 1 4 4v5",
  cashbook:"M3 6h18v13H3zM3 10h18m-13 5h4",
@@ -191,6 +193,60 @@ function cashbook() {
   return box("Record income / expense",add,"Manual cashbook only. POS sales, purchase payments and opening balances are not silently counted twice.")+
     '<div class="two">'+box("Manual cashbook movements",rows(["Account","Net change"],totals))+
     box("Recent entries",rows(["Date","Type","Category","Amount"],s.cashbook.slice(0,20).map(x=>[safe(date(x.at)),safe(x.kind),safe(x.category),amountText(x.amount)])))+'</div>';
+}
+
+
+function onlineOrders(){
+ const s=suite();
+ const items=shop.products.filter(p=>p.unit!=="service"&&p.unit!=="hour");
+ const eligible=s.onlineOrders.filter(x=>x.status==="Delivered"&&x.payment==="COD"&&remainingCod(s,x.id)>0);
+ const form=!items.length?foot("Add a physical product in POS Catalog before recording online orders."):'<form data-form="onlineNew" class="form-grid online-form">'+
+  select("Source","channel",ONLINE_CHANNELS.map(c=>[c,c]))+
+  select("Product","productId",items.map(p=>[p.id,productLabel(p)]),"",'data-online-product="1"')+
+  field("Quantity","quantity","number",1,'min="0.001" step="0.001" required')+
+  field("Unit selling price ৳","unitPrice","number",items[0].price/100,'min="0.01" step="0.01" required')+
+  field("Customer name","customer","text","",'maxlength="90" required')+
+  field("Customer phone","phone","tel","",'maxlength="30" required')+
+  field("Delivery address","address","text","",'maxlength="240" required')+
+  field("Delivery charge to customer ৳","shipping","number",0,'min="0" step="0.01" required')+
+  field("Discount ৳","discount","number",0,'min="0" step="0.01" required')+
+  select("Payment type","payment",[["COD","Cash on delivery"],["Prepaid","Prepaid"]])+
+  field("Already received ৳","paid","number",0,'min="0" step="0.01" required')+
+  select("Received into","account",ACCOUNTS.map(a=>[a,a]),"bKash")+
+  field("Remarks / order reference","remarks","text","",'maxlength="240"')+
+  submit("Create order & reserve stock")+'</form>';
+ const stage= !s.onlineOrders.length?foot("Add an online order first."):'<form data-form="onlineStatus" class="form-grid">'+
+  select("Order","orderId",s.onlineOrders.filter(x=>!["Delivered","Cancelled","RTO"].includes(x.status)).map(x=>[x.id,x.customer+" · "+x.productName+" · "+x.status]))+
+  select("Move to status","status",ONLINE_STATUS.filter(x=>x!=="New").map(x=>[x,x]))+
+  select("Courier for Shipped status","courier",COURIERS.map(x=>[x,x]))+
+  field("Courier tracking reference","tracking","text","",'maxlength="120"')+
+  submit("Update order status")+'</form>';
+ const settlement= !eligible.length?foot("No delivered COD orders are awaiting settlement."):'<form data-form="codSettlement" class="form-grid">'+
+  select("Delivered COD order","orderId",eligible.map(x=>[x.id,x.customer+" · "+amountText(remainingCod(s,x.id))+" remaining"]))+
+  field("Collected COD ৳","gross","number","","min=\"0.01\" step=\"0.01\" required")+
+  field("Courier fee deducted ৳","fee","number",0,'min="0" step="0.01" required')+
+  select("Payout into","account",ACCOUNTS.map(a=>[a,a]),"Bank")+
+  field("Payout / transaction reference","reference","text","",'maxlength="160"')+
+  submit("Record received COD payout")+'</form>';
+ const open=s.onlineOrders.filter(x=>!["Cancelled","RTO","Delivered"].includes(x.status));
+ const delivered=s.onlineOrders.filter(x=>x.status==="Delivered");
+ const stats='<div class="metrics">'+[
+  ["Online orders",s.onlineOrders.length,0],["Awaiting fulfillment",open.length,0],
+  ["Delivered value",delivered.reduce((n,x)=>n+x.total,0),1],
+  ["COD still receivable",eligible.reduce((n,x)=>n+remainingCod(s,x.id),0),1]
+ ].map(([title,value,isMoney])=>'<div class="metric"><span>'+safe(title)+'</span><strong>'+(isMoney?amountText(value):num(value))+'</strong></div>').join("")+'</div>';
+ const list=s.onlineOrders.slice(0,100).map(x=>[safe(date(x.at)),safe(x.customer),safe(x.channel),safe(x.productName),
+  qtyText(x.qty),amountText(x.total),'<span class="order-chip '+safe(x.status.toLowerCase())+'">'+safe(x.status)+'</span>',
+  x.payment==="COD"?amountText(remainingCod(s,x.id)):"Prepaid",
+  safe(x.courier!=="Not assigned"?x.courier+" · "+x.tracking:"—")]);
+ const settlements=s.codSettlements.slice(0,40).map(x=>[safe(date(x.at)),safe(s.onlineOrders.find(o=>o.id===x.orderId)?.customer||"Removed"),amountText(x.gross),amountText(x.fee),amountText(x.net),safe(x.account)]);
+ return stats+
+   box("New online order",form,"Manual Facebook, WhatsApp, Instagram, phone and website orders. Reserves existing product stock. No API auto-import yet.")+
+   '<div class="two">'+box("Order fulfillment",stage,"New → Confirmed → Packed → Shipped → Delivered, or Cancelled / RTO with safe stock restoration.")+
+   box("COD reconciliation",settlement,"Enter a courier payout only after funds have actually arrived. Gross minus fee is added to the recorded destination account.")+'</div>'+
+   box("All online orders",rows(["Date","Customer","Channel","Product","Qty","Total","Status","COD due","Courier"],list))+
+   box("Received courier settlements",rows(["Date","Customer","Gross","Fee","Net","Account"],settlements))+
+   foot("Courier names and tracking IDs are manually recorded. This module does not automatically book, verify or track parcels using courier APIs. COD payment records are also manual and must be reconciled with real statements.");
 }
 
 function accounts() {
@@ -411,7 +467,7 @@ function imageReport(){
 
 function content() {
   if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
-  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
+  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
