@@ -1,32 +1,51 @@
-# Posora roadmap — from offline POS to commerce OS
+# OarkieOS Release Gates and Pending Features
 
-## P0: Sellable reliability
-1. **Automated, restorable backups** with timestamps and backup validation; never rely on browser storage alone.
-2. **Physical printer & scanner tests** on actual Windows/Mac hardware: 58 mm, 80 mm and A4.
-3. **Cash reconciliation** (cash drawer opening, closing, counted cash vs expected cash).
-4. **Cashier roles & audit log** for refunds, cancellations, discounts and stock adjustments.
-5. **Purchases, cost price and inventory movements**: restocks, suppliers, low-stock alerts, returns.
+## Shipped in v3.0 beta (offline local browser)
 
-## P1: E-commerce (priority for Bangladesh sellers)
-1. **Unified order inbox:** website, manual Facebook/WhatsApp orders, API-linked Shopify/WooCommerce where supported.
-2. **Unified inventory:** reserve/release stock consistently across store and online channels; protect against offline sync conflicts.
-3. **Courier integrations:** approved API bookings, shipping labels, tracking and retries.
-4. **COD settlement reconciliation:** receivables vs courier payouts, fees, undelivered and returned orders.
-5. **Packing scan verification:** prevent wrong products, quantities and size/color variants.
-6. **Returns/RTO and exchanges:** lost shipping, damaged stock, restocking and customer refunds.
-7. **Net profit per order and channel:** cost of goods, packaging, shipping, payment fees, return costs and actual ad spend when data exists.
+- [x] Original Posora v2 checkout preserved on separate /pos.html route
+- [x] Visible workspace homepage with advanced navigation
+- [x] Purchases / purchase returns / stock / supplier balances
+- [x] Retail/wholesale pricing, low-stock and expiry thresholds
+- [x] Customer due/collection ledger and manual expense entries
+- [x] Cash/Bank/bKash/Nagad/Card recorded movements and transfers
+- [x] Invoice-linked sale return guards and stock disposition
+- [x] Staff directory, attendance and local payroll
+- [x] Manual online orders with safe stock reservation, courier reference, COD, RTO
+- [x] 74 data-derived report types with CSV, printing and PNG export
+- [x] Additional Invoice Studio with print, PNG and native sharing
+- [x] Manual due-SMS drafts/export, installable PWA manifest and offline static cache
 
-## P2: Cloud multi-tenant SaaS
-1. Individual accounts, authenticated businesses, enforceable server-side roles and tenant-level authorization.
-2. Secure multi-device sync with offline queue, idempotent order IDs and conflict resolution.
-3. Branches, warehouses, inventory transfers and multi-location order routing.
-4. Subscription billing, plan limits, customer onboarding and account recovery.
-5. Bengali business assistant grounded in actual sales, stock, supplier and financial records.
+## Must pass before selling as reliable production POS
 
-## Release criteria
-- No duplicated/missing orders during offline-to-online recovery.
-- Refund, discount and split-payment totals reconcile.
-- Backup restore from v1 and v2 works after browser restart.
-- All print formats pass real hardware tests without cropping.
-- Customer/business backups and secrets are never committed to the Git repository.
-- Cross-tenant data access is blocked by automated authorization tests before SaaS launch.
+- [ ] Test full browser click-through for every back-office module and new first-run onboarding
+- [ ] Backup and restore v1/v2/v3 with multiple businesses and older receipts
+- [ ] Physical barcode scanner, Code39 labels, 58/80mm thermal printer and A4 printing
+- [ ] Offline/online PWA network transition and database schema compatibility
+- [ ] Concurrent tab transactions, stale cart detection, and anti-duplicate invoice tests
+- [ ] Payment and return reconciliation, different devices and mobile viewport QA
+- [ ] Real historical cost method (FIFO or weighted average) for certified profit reporting
+
+## Cloud SaaS / multiple commercial customers
+
+- [ ] Authentication, reset/invite and audit logs
+- [ ] Backend-enforced roles and business-level multi-tenant isolation
+- [ ] Multi-device sync with conflict resolution and idempotency
+- [ ] Plans, subscription billing, onboarding and account migration
+- [ ] Backups, database monitoring and disaster recovery
+
+## E-commerce integrations
+
+- [ ] Courier API onboarding (Steadfast, Pathao, REDX), live tracking and payout statement imports
+- [ ] WooCommerce / Shopify integration and inventory stock sync
+- [ ] Facebook/WhatsApp authorized API order intake
+- [ ] Formal RTO/refund/partial exchange workflow and reconciliation
+
+## HR, SMS and accounting
+
+- [ ] Attendance validation, shift rules and per-staff access rights
+- [ ] Secure company payroll approval, deductions and payout reconciliation
+- [ ] Authorized SMS gateway with consent/opt-out, send logs and quota
+- [ ] VAT and shipping integrated in legacy checkout, not merely online-order charges
+- [ ] Financial audit double-entry bookkeeping, profit by staff, detailed cost history
+
+Each unchecked item is currently **not implemented and must not be marketed as shipped**.
