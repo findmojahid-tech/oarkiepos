@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
-  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement
+  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
+  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
 } from "../business-core.mjs";
 
 function fixture() {
@@ -141,4 +142,45 @@ test("legacy saved suite is safely upgraded with new staff and account arrays",(
   assert.deepEqual(old.staff,[]);
   assert.deepEqual(old.transfers,[]);
   assert.deepEqual(old.accountOpening,{});
+});
+
+test("manual e-commerce order reserves stock and cancelling restores it exactly once",()=>{
+  const x=fixture();
+  const order=createOnlineOrder(x.state,x.suite,{channel:"Facebook",productId:x.productId,quantity:1,unitPrice:"500",customer:"Jahan Ara",phone:"01710000000",address:"Chattogram City",payment:"COD",shipping:60,discount:10});
+  assert.equal(order.total,55000);
+  assert.equal(x.state.products[0].stock,2000);
+  updateOnlineOrder(x.state,x.suite,order.id,"Cancelled");
+  assert.equal(x.state.products[0].stock,3000);
+  assert.equal(remainingCod(x.suite,order.id),0);
+  assert.throws(()=>updateOnlineOrder(x.state,x.suite,order.id,"Cancelled"));
+  assert.equal(x.state.products[0].stock,3000);
+});
+test("delivered COD cannot be paid out twice and fees reduce recorded account balance",()=>{
+  const x=fixture();
+  const order=createOnlineOrder(x.state,x.suite,{channel:"Website",productId:x.productId,quantity:1,unitPrice:500,customer:"Jahan Ara",phone:"01710000000",address:"Dhaka City",payment:"COD",shipping:60});
+  updateOnlineOrder(x.state,x.suite,order.id,"Confirmed");
+  updateOnlineOrder(x.state,x.suite,order.id,"Packed");
+  assert.throws(()=>updateOnlineOrder(x.state,x.suite,order.id,"Shipped"),/courier/);
+  updateOnlineOrder(x.state,x.suite,order.id,"Shipped","Pathao","TEST-ABC-123");
+  updateOnlineOrder(x.state,x.suite,order.id,"Delivered");
+  assert.equal(remainingCod(x.suite,order.id),56000);
+  const settlement=recordCodSettlement(x.suite,order.id,{gross:560,fee:50,account:"Bank",reference:"Bank confirmed"});
+  assert.equal(settlement.net,51000);
+  assert.equal(remainingCod(x.suite,order.id),0);
+  assert.equal(accountMovement(x.suite,[],"Bank").recorded,51000);
+  assert.throws(()=>recordCodSettlement(x.suite,order.id,{gross:50}),/exceeds/);
+});
+test("RTO damages do not add stock and prepaid orders cannot cancel with funds",()=>{
+  const x=fixture();
+  const prepaid=createOnlineOrder(x.state,x.suite,{channel:"WhatsApp",productId:x.productId,quantity:1,customer:"Jahan Ara",phone:"01710000000",address:"Dhaka City",payment:"Prepaid",paid:500,unitPrice:500,account:"bKash"});
+  assert.throws(()=>updateOnlineOrder(x.state,x.suite,prepaid.id,"Cancelled"),/Refund prepaid/);
+  assert.equal(accountMovement(x.suite,[],"bKash").recorded,50000);
+  const rto=createOnlineOrder(x.state,x.suite,{channel:"Facebook",productId:x.productId,quantity:1,customer:"Someone Else",phone:"01720000000",address:"Sylhet City",payment:"COD",unitPrice:500});
+  updateOnlineOrder(x.state,x.suite,rto.id,"Confirmed");
+  updateOnlineOrder(x.state,x.suite,rto.id,"Packed");
+  updateOnlineOrder(x.state,x.suite,rto.id,"Shipped","Steadfast","RTO1234");
+  updateOnlineOrder(x.state,x.suite,rto.id,"RTO","Not assigned","",false);
+  assert.equal(rto.rtoDisposition,"Damaged");
+  assert.equal(x.state.products[0].stock,1000);
+  assert.equal(remainingCod(x.suite,rto.id),0);
 });
