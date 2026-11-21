@@ -154,7 +154,32 @@ r("profit-products","Profit estimates","Estimated product gross profit",["Produc
 r("profit-invoices","Profit estimates","Estimated invoice gross profit",["Invoice","Date","Sale BDT","Est. COGS BDT","Est. margin BDT"],
  c=>c.sales.map(s=>{const cost=s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0);return[s.serial,fmtDate(s.created),money(s.total),money(cost),money(s.total-cost)];})),
 r("profit-month","Profit estimates","Estimated margin by sales month",["Month","Sales","Estimated margin BDT"],
- c=>arows(group(c.sales,s=>fmtDate(s.created).slice(0,7),s=>s.total-s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows)
+ c=>arows(group(c.sales,s=>fmtDate(s.created).slice(0,7),s=>s.total-s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows),
+/* E-COMMERCE — manually recorded orders, not connected marketplaces */
+r("online-register","E-commerce","Online order register",["Date","Customer","Channel","Product","Status","Courier","Order BDT"],
+ c=>c.suite.onlineOrders.map(x=>[fmtDate(x.at),x.customer,x.channel,x.productName,x.status,x.courier,money(x.total)])),
+r("online-channel","E-commerce","Online orders by channel",["Channel","Orders","Value BDT"],
+ c=>arows(group(c.suite.onlineOrders,x=>x.channel,x=>x.total)).rows),
+r("online-status","E-commerce","Fulfillment status summary",["Status","Orders","Value BDT"],
+ c=>arows(group(c.suite.onlineOrders,x=>x.status,x=>x.total)).rows),
+r("online-delivered","E-commerce","Delivered online orders",["Date","Customer","Channel","Product","Total BDT"],
+ c=>c.suite.onlineOrders.filter(x=>x.status==="Delivered").map(x=>[fmtDate(x.at),x.customer,x.channel,x.productName,money(x.total)])),
+r("online-rto","E-commerce","RTO / cancelled parcels",["Date","Customer","Product","Status","Disposition","Value BDT"],
+ c=>c.suite.onlineOrders.filter(x=>["RTO","Cancelled"].includes(x.status)).map(x=>[fmtDate(x.at),x.customer,x.productName,x.status,x.rtoDisposition||"",money(x.total)])),
+r("online-courier","E-commerce","Courier shipment summary",["Courier","Orders","Order BDT"],
+ c=>arows(group(c.suite.onlineOrders.filter(x=>x.courier!=="Not assigned"),x=>x.courier,x=>x.total)).rows),
+r("online-cod-dues","E-commerce","COD receivables awaiting payout",["Customer","Courier","Order total BDT","Outstanding BDT"],
+ c=>c.suite.onlineOrders.filter(x=>x.payment==="COD"&&x.status==="Delivered").map(x=>[x.customer,x.courier,money(x.total),money(Math.max(0,x.total-c.suite.codSettlements.filter(z=>z.orderId===x.id).reduce((a,z)=>a+z.gross,0))]).filter(x=>Number(x[3])>0)),
+r("online-payouts","E-commerce","Received courier COD settlements",["Date","Courier","Gross BDT","Fee BDT","Net BDT","Account"],
+ c=>c.suite.codSettlements.map(x=>[fmtDate(x.at),x.courier,money(x.gross),money(x.fee),money(x.net),x.account])),
+r("online-payout-fees","E-commerce","Courier fees by provider",["Courier","Settlements","Fee BDT"],
+ c=>arows(group(c.suite.codSettlements,x=>x.courier,x=>x.fee)).rows),
+r("online-prepaid","E-commerce","Prepaid online orders",["Date","Customer","Channel","Amount BDT","Account","Status"],
+ c=>c.suite.onlineOrders.filter(x=>x.payment==="Prepaid").map(x=>[fmtDate(x.at),x.customer,x.channel,money(x.paid),x.account,x.status])),
+r("online-reserved","E-commerce","Inventory reserved by pending online orders",["Product","Orders","Reserved qty"],
+ c=>group(c.suite.onlineOrders.filter(x=>x.stockReserved&&!["Cancelled","RTO"].includes(x.status)),x=>x.productName,()=>0,x=>x.qty).map(x=>[x.key,x.count,qty(x.qty)])),
+r("online-gross-margin","E-commerce","Estimated merchandise margin online",["Date","Product","Total BDT","Estimated COGS BDT","Estimated margin BDT"],
+ c=>c.suite.onlineOrders.filter(x=>x.status==="Delivered").map(x=>{const cost=Math.round(x.qty*(c.suite.catalog[x.productId]?.cost||0)/1000);return[fmtDate(x.at),x.productName,money(x.total),money(cost),money(x.total-cost)];}))
 ];
 export function reportSections() {return [...new Set(REPORTS.map(r=>r.section))];}
 export function getReport(id,{shop,sales,backOffice}){
