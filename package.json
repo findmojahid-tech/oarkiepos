@@ -6,9 +6,9 @@
   "description": "Offline-first point-of-sale distribution and OarkieOS business suite",
   "scripts": {
     "test": "node --check business-core.mjs && node --check business-suite.mjs && node --test tests/*.test.mjs",
-    "build": "npm test"
+    "build": "npm test && node scripts/build-static.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   }
 }
