@@ -370,6 +370,7 @@ export function createOnlineOrder(state,suite,d) {
  if(total<0)throw new Error("Discount exceeds merchandise and delivery total.");
  const paid=payment==="Prepaid"?cents(d.paid||0):0;
  if(paid>total)throw new Error("Paid amount exceeds online order total.");
+ if(payment==="Prepaid"&&paid!==total)throw new Error("Prepaid orders must be paid in full. Use COD for unpaid orders.");
  const account=String(d.account||"bKash");
  if(!ACCOUNTS.includes(account))throw new Error("Invalid payment account.");
  const name=requireName(d.customer,"Customer name"),phone=String(d.phone||"").trim();
@@ -383,7 +384,7 @@ export function createOnlineOrder(state,suite,d) {
  suite.onlineOrders.unshift(order);
  return order;
 }
-export function updateOnlineOrder(state,suite,orderId,next,courier="Not assigned",tracking="") {
+export function updateOnlineOrder(state,suite,orderId,next,courier="Not assigned",tracking="",restock=true) {
  const order=suite.onlineOrders.find(o=>o.id===orderId);
  if(!order)throw new Error("Order not found.");
  const allowed={
@@ -399,13 +400,14 @@ export function updateOnlineOrder(state,suite,orderId,next,courier="Not assigned
  }
  if((next==="Cancelled"||next==="RTO")&&order.stockReserved){
    const product=state.products.find(x=>x.id===order.productId);
-   if(product&&product.stock!==null){
+   if(product&&product.stock!==null && (next==="Cancelled"||restock)){
      if(product.stock+order.qty>999999999)throw new Error("Stock capacity exceeded. Investigate manually.");
      product.stock+=order.qty;
    }
    order.stockReserved=false;
  }
  order.status=next;
+ if(next==="RTO")order.rtoDisposition=restock?"Resellable":"Damaged";
  order.events.push({status:next,at:Date.now()});
  return order;
 }
