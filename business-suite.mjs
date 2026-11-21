@@ -116,7 +116,23 @@ function overview() {
     ["Recorded refunds",m.returns],["Recorded expenses",m.expenses]];
   const alerts=shop.products.filter(p=>p.stock!==null && p.stock <= (s.catalog[p.id]?.lowStock||0) && s.catalog[p.id]?.lowStock>0);
   const expired=shop.products.filter(p=>s.catalog[p.id]?.expiry && s.catalog[p.id].expiry < bdDate(Date.now()));
-  return '<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+salesTrend()+
+  const missingCost=shop.products.filter(p=>!s.catalog[p.id]?.cost).length;
+  const pendingOnline=s.onlineOrders.filter(o=>!["Delivered","Cancelled","RTO"].includes(o.status)).length;
+  const quick='<div class="quick-actions">'+
+    button("New sale","go-pos","primary")+
+    button("Add purchase","quick-purchases","secondary")+
+    button("Online order","quick-online","secondary")+
+    button("Record expense","quick-cashbook","secondary")+
+    button("Reports","quick-reports","secondary")+'</div>';
+  const notes=[
+    alerts.length?["Low stock",alerts.length+" product(s) below reorder level","catalog"]:null,
+    missingCost?["Missing product costs",missingCost+" product(s) need purchase cost","catalog"]:null,
+    codReceivable>0?["COD payouts",amountText(codReceivable)+" still receivable","online"]:null,
+    pendingOnline?["Pending online orders",pendingOnline+" order(s) need processing","online"]:null
+  ].filter(Boolean);
+  const actionCenter='<div class="action-center"><div class="action-head"><h3>Action center</h3><p>Your next actions, based on recorded business data</p></div>'+
+    (notes.length?'<div class="attention-grid">'+notes.map(([title,desc,to])=>'<button class="attention-item" data-tab="'+to+'"><strong>'+safe(title)+'</strong><span>'+safe(desc)+'</span><em>Review →</em></button>').join("")+'</div>':'<p class="empty">No alerts in the available records.</p>')+'</div>';
+  return quick+'<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+salesTrend()+actionCenter+
     '<div class="two">'+
     box("Stock alerts", rows(["Product","On hand","Reorder point"],alerts.slice(0,10).map(p=>[safe(p.name),safe(inventoryCount(p)),qtyText(s.catalog[p.id].lowStock)]),"No low-stock alerts."), "Configure reorder levels under Stock & pricing.")+
     box("Expiry watch",rows(["Product","Expiry date"],expired.slice(0,10).map(p=>[safe(p.name),safe(s.catalog[p.id].expiry)]),"No expired products in tracked product-level dates."),"Product-level dates; batch/lot expiry is a later module.")+
@@ -701,6 +717,7 @@ app.addEventListener("click",async event=>{
   if(action==="open"){await openSuite();return;}
   if(action==="go-pos"){window.location.assign("/pos.html");return;}
   if(action==="go-home"){window.location.assign("/");return;}
+  if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
   if(action==="invoice-print"){
     try{
