@@ -88,17 +88,39 @@ async function load(initial=false, requestedId=null) {
   if (initial) { needReload=false; error=""; flash=""; }
   if (selected && (!selectedSale || previousId !== selected.id)) selectedSale=sales[0]?.id || "";
 }
+
+function salesTrend(){
+ const days=Array.from({length:14},(_,i)=>bdDate(Date.now()-(13-i)*86400000));
+ const sums=Object.fromEntries(days.map(x=>[x,0]));
+ for(const x of sales){const d=bdDate(x.created);if(d in sums)sums[d]+=x.total;}
+ const data=days.map(day=>sums[day]),maximum=Math.max(100,...data),width=750,height=170,pad=22;
+ const points=data.map((value,i)=>({x:pad+(width-2*pad)*i/13,y:height-pad-(height-2*pad)*value/maximum}));
+ const path=points.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
+ const area=path+" L"+points.at(-1).x+" "+(height-pad)+" L"+points[0].x+" "+(height-pad)+" Z";
+ const dots=points.map((p,i)=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.8" fill="#60945c"><title>'+safe(days[i])+' · '+amountText(data[i])+'</title></circle>').join("");
+ return '<div class="trend"><div class="trend-head"><div><h3>Sales performance</h3><p>Last 14 days · Recorded POS invoices</p></div><span>'+amountText(data.reduce((a,b)=>a+b,0))+'<small>2-week POS sales</small></span></div>'+
+  '<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Actual POS sales over the past 14 days" preserveAspectRatio="none">'+
+  '<path d="'+area+'" fill="#dcefd8" opacity=".78"/><path d="'+path+'" stroke="#5d9158" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</svg>'+
+  '<div class="trend-axis"><span>'+safe(days[0])+'</span><span>'+safe(days.at(-1))+'</span></div></div>';
+}
+
 function overview() {
   const s=suite(), m=summarize(shop,sales);
-  const cards=[["Today's sales",m.todaySales],["Recorded sales",m.grossSales],["Recorded refunds",m.returns],["Supplier net balance",m.supplierDueTotal],["Customer dues (manual)",m.customerDueTotal],["Recorded expenses",m.expenses]];
+  const delivered=s.onlineOrders.filter(x=>x.status==="Delivered");
+  const onlineRevenue=delivered.reduce((a,x)=>a+x.total,0);
+  const codReceivable=delivered.filter(x=>x.payment==="COD").reduce((a,x)=>a+remainingCod(s,x.id),0);
+  const cards=[["Today's POS sales",m.todaySales],["All POS sales",m.grossSales],["Delivered online",onlineRevenue],
+    ["Outstanding COD",codReceivable],["Customer dues",m.customerDueTotal],["Supplier balance",m.supplierDueTotal],
+    ["Recorded refunds",m.returns],["Recorded expenses",m.expenses]];
   const alerts=shop.products.filter(p=>p.stock!==null && p.stock <= (s.catalog[p.id]?.lowStock||0) && s.catalog[p.id]?.lowStock>0);
   const expired=shop.products.filter(p=>s.catalog[p.id]?.expiry && s.catalog[p.id].expiry < bdDate(Date.now()));
-  return '<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+
+  return '<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+salesTrend()+
     '<div class="two">'+
     box("Stock alerts", rows(["Product","On hand","Reorder point"],alerts.slice(0,10).map(p=>[safe(p.name),safe(inventoryCount(p)),qtyText(s.catalog[p.id].lowStock)]),"No low-stock alerts."), "Configure reorder levels under Stock & pricing.")+
     box("Expiry watch",rows(["Product","Expiry date"],expired.slice(0,10).map(p=>[safe(p.name),safe(s.catalog[p.id].expiry)]),"No expired products in tracked product-level dates."),"Product-level dates; batch/lot expiry is a later module.")+
     '</div>'+
     box("Recent purchases",rows(["Date","Product","Supplier","Total"],s.purchases.slice(0,8).map(p=>[safe(date(p.at)),safe(p.productName),safe(s.suppliers.find(x=>x.id===p.supplierId)?.name||"Removed supplier"),amountText(p.total)])))+
+    box("Recent online orders",rows(["Date","Customer","Channel","Status","Total"],s.onlineOrders.slice(0,8).map(o=>[safe(date(o.at)),safe(o.customer),safe(o.channel),safe(o.status),amountText(o.total)])))+
     foot("Revenue comes from recorded POS sales. Manual cashbook entries, purchases and refunds are shown separately; this is not yet a certified accounting ledger.");
 }
 function catalog() {
