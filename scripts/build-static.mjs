@@ -1,0 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
+const publicDir = path.resolve("public");
+fs.mkdirSync(publicDir, {recursive:true});
+for (const name of ["index.html", "business-core.mjs", "business-suite.mjs", "business-suite.css", "Posora-POS.html"]) {
+  if(!fs.existsSync(name)) throw new Error("Missing deployment asset: "+name);
+  fs.copyFileSync(name,path.join(publicDir,name));
+}
+console.log("Built static OarkieOS app in ./public");
