@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
-  returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39
+  returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
+  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement, ensureSuite
 } from "../business-core.mjs";
 
 function fixture() {
@@ -100,4 +101,44 @@ test("Code39 patterns are nine elements with three wide and start stop",()=>{
   assert.match(svg,/<svg/);
   assert.match(svg,/rect/);
   assert.throws(()=>code39Svg("বাংলা"));
+});
+
+test("staff attendance cannot have double check-ins",()=>{
+  const s=blankSuite();
+  const e=recordStaff(s,{name:"Ayesha Ahmed",role:"Cashier",salary:"18000",phone:"01800000000"});
+  const a=checkStaffIn(s,e.id,"2026-11-22",1000);
+  assert.equal(a.checkOut,null);
+  assert.throws(()=>checkStaffIn(s,e.id,"2026-11-22",1001),/already/);
+  assert.throws(()=>checkStaffOut(s,e.id,"2026-11-22",999),/earlier/);
+  checkStaffOut(s,e.id,"2026-11-22",9000000);
+  assert.equal(s.attendance.length,1);
+  assert.throws(()=>checkStaffOut(s,e.id,"2026-11-22",9500000));
+});
+test("monthly payroll is unique per employee, posts actual paid amount once",()=>{
+  const s=blankSuite(),e=recordStaff(s,{name:"Rahim Uddin",role:"Manager",salary:15000});
+  const p=recordPayroll(s,{staffId:e.id,month:"2026-11",bonus:1000,deduction:500,paid:10000,account:"Bank"});
+  assert.equal(p.payable,1550000);
+  assert.equal(p.paid,1000000);
+  assert.equal(s.cashbook.length,1);
+  assert.equal(s.cashbook[0].amount,1000000);
+  assert.equal(s.cashbook[0].sourceId,p.id);
+  assert.throws(()=>recordPayroll(s,{staffId:e.id,month:"2026-11",paid:1000}),/already/);
+  assert.equal(s.cashbook.length,1);
+});
+test("account transfers preserve combined recorded balances",()=>{
+  const s=blankSuite();s.accountOpening.Cash=50000;s.accountOpening.Bank=30000;
+  recordTransfer(s,{from:"Cash",to:"Bank",amount:100, note:"Till deposit"});
+  const cash=accountMovement(s,[],"Cash"),bank=accountMovement(s,[],"Bank");
+  assert.equal(cash.recorded,40000);
+  assert.equal(bank.recorded,40000);
+  assert.equal(cash.recorded+bank.recorded,80000);
+  assert.throws(()=>recordTransfer(s,{from:"Bank",to:"Bank",amount:50}),/different/);
+});
+test("legacy saved suite is safely upgraded with new staff and account arrays",()=>{
+  const old=ensureSuite({purchases:[{id:"a"}],catalog:{prod:{cost:500}}});
+  assert.equal(old.purchases.length,1);
+  assert.equal(old.catalog.prod.cost,500);
+  assert.deepEqual(old.staff,[]);
+  assert.deepEqual(old.transfers,[]);
+  assert.deepEqual(old.accountOpening,{});
 });
