@@ -78,6 +78,7 @@ async function load(initial=false, requestedId=null) {
   const id = requestedId || readActiveId() || shop?.shop?.id;
   const previousId = shop?.shop?.id;
   const selected = shops.find(s=>s.id===id) || shops[0];
+  if(requestedId && selected){try{localStorage.setItem("posora.v1.offline.active",selected.id)}catch{}}
   shop = selected ? await readShop(selected.id) : null;
   sales = selected ? await readSales(selected.id) : [];
   if (initial) { needReload=false; error=""; flash=""; }
@@ -127,6 +128,7 @@ function purchases() {
     field("Quantity","quantity","number",1,'min="0.001" step="0.001" required')+
     field("Unit cost ৳","unitCost","number","","min=\"0.01\" step=\"0.01\" required")+
     field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
+    select("Payment account","method",ACCOUNTS.map(a=>[a,a]))+
     field("Reference / note","note","text","",'maxlength="240"')+
     submit("Record purchase & restock")+'</form>';
   const entries=s.purchases.slice(0,60).map(p=>[safe(date(p.at)),safe(p.productName),qtyText(p.qty),amountText(p.total),amountText(p.total-p.paid)]);
@@ -272,6 +274,7 @@ function returns() {
     (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
     (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
     (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
+    (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
     (available.length?field("Reason / note","reason","text","",'maxlength="120"'):"")+
     (available.length?submit("Record invoice-linked return"):"")+'</form>';
   return box("Sales return",form,"Checks the original receipt and prevents excess quantity or duplicate refunds. Refund recording does not send money through a payment provider.")+
@@ -520,7 +523,7 @@ app.addEventListener("submit",async event=>{
   finally{busy=false;render();}
 });
 document.addEventListener("keydown",event=>{
-  if(opened&&event.key==="Escape"&&!busy){opened=false;render();}
+  if(opened&&!WORKSPACE_MODE&&event.key==="Escape"&&!busy){opened=false;render();}
 });
 if(WORKSPACE_MODE){
   void openSuite();
