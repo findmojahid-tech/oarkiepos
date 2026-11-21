@@ -320,8 +320,7 @@ async function handleForm(form) {
       stockTouched=true;
     } else throw new Error("Unsupported action.");
   });
-  if(stockTouched) warnReload();
-  else flash="Transaction saved successfully.";
+  warnReload();
   await load();
 }
 app.addEventListener("click",async event=>{
