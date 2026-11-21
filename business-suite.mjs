@@ -6,9 +6,10 @@ import {
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
+import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
 
 const TABS = [
-  ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],
+  ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
   ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
   ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
@@ -19,6 +20,7 @@ const NAV_PATHS = {
  overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
  checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
  orders:"M7 3h10l4 4v14H3V3h4zm-1 8h12m-12 4h12",
+ invoices:"M4 3h13l4 4v14H4zM8 12h9m-9 4h9",
  catalog:"M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0 8 4 8-4m-8 4v10",
  purchases:"M3 4h2l2 11h12l2-8H6m3 12h.01M18 19h.01",
  online:"M3 5h18v14H3V5zM7 9h10m-10 4h6m4 0h2",
@@ -217,6 +219,49 @@ function cashbook() {
     box("Recent entries",rows(["Date","Type","Category","Amount"],s.cashbook.slice(0,20).map(x=>[safe(date(x.at)),safe(x.kind),safe(x.category),amountText(x.amount)])))+'</div>';
 }
 
+
+
+function invoiceCenter(){
+ const s=suite();
+ const config=s.businessSettings||{};
+ const sale=sales.find(x=>x.id===selectedSale)||sales[0];
+ const setup='<form data-form="invoiceSettings" class="form-grid">'+
+  field("Business contact","phone","text",config.phone||"",'maxlength="40"')+
+  field("Business address","address","text",config.address||"",'maxlength="120"')+
+  field("Receipt footer","footer","text",config.footer||"",'maxlength="150"')+
+  submit("Save invoice branding")+'</form>';
+ if(!sale)return box("Invoice Studio",foot("Complete a sale at the POS Counter first. Invoices will appear automatically."))+
+  box("Invoice branding",setup);
+ const refund=s.returns.filter(x=>x.saleId===sale.id).reduce((sum,x)=>sum+x.refund,0);
+ const picker=select("Select saved receipt","invoiceId",sales.slice(0,300).map(x=>[x.id,"PS-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),sale.id,'data-invoice-select="1"');
+ return box("Premium invoice actions",picker+
+   '<div class="invoice-toolbar">'+button("Print A4","invoice-print","primary")+
+   button("Download PNG","invoice-png","secondary")+
+   button("Share image","invoice-share","secondary")+
+   button("Original 58/80mm templates","invoice-legacy","secondary")+'</div>'+
+   foot("Printing uses your browser's print dialog. PNG is a high-resolution rendered image. Share uses your device's native Share feature when supported."))+
+   '<div class="invoice-stage">'+invoiceMarkup(shop.shop,sale,config,refund)+'</div>'+
+   box("Business invoice branding",setup,
+   "Business name comes from the original POS. Contact/address/footer are saved for this business and included in its backup.");
+}
+async function invoiceImageBlob(){
+ const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ if(!receipt)throw new Error("No saved receipt is selected.");
+ const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+ return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund)};
+}
+async function invoiceDownloadImage(){
+ const {receipt,blob}=await invoiceImageBlob();
+ download("oarkieos-invoice-"+String(receipt.serial).padStart(5,"0")+".png",blob);
+ flash="Invoice image downloaded.";render();
+}
+async function invoiceNativeShare(){
+ const {receipt,blob}=await invoiceImageBlob();
+ if(!navigator.share || !navigator.canShare)throw new Error("Native image sharing is unavailable on this browser. Use Download PNG.");
+ const file=new File([blob],"oarkieos-invoice-"+receipt.serial+".png",{type:"image/png"});
+ if(!navigator.canShare({files:[file]}))throw new Error("File sharing is not supported by this device. Use Download PNG.");
+ await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
+}
 
 function onlineOrders(){
  const s=suite();
@@ -491,7 +536,7 @@ function imageReport(){
 
 function content() {
   if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
-  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
+  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
