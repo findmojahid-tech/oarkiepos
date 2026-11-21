@@ -6,12 +6,29 @@ import {
 } from "./business-core.mjs";
 
 const TABS = [
-  ["overview","Overview"],["catalog","Stock & pricing"],["purchases","Purchases"],
-  ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
-  ["returns","Returns"],["labels","Barcode labels"],["reports","Reports"]
+  ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],
+  ["catalog","Inventory & pricing"],["purchases","Purchases"],
+  ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Accounting"],
+  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"]
 ];
+const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
+const NAV_PATHS = {
+ overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
+ checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
+ orders:"M7 3h10l4 4v14H3V3h4zm-1 8h12m-12 4h12",
+ catalog:"M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0 8 4 8-4m-8 4v10",
+ purchases:"M3 4h2l2 11h12l2-8H6m3 12h.01M18 19h.01",
+ suppliers:"M3 7l9-4 9 4v10l-9 4-9-4V7zm9 4v10",
+ customers:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m13-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3 4a4 4 0 0 1 4 4v5",
+ cashbook:"M3 6h18v13H3zM3 10h18m-13 5h4",
+ returns:"M3 7v5h5m-5 0a9 9 0 1 0 3-7",
+ labels:"M3 6v12m4-12v12m3-12v12m4-12v12m3-12v12m4-12v12",
+ reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7"
+};
+const navIcon = id => '<svg class="nav-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(NAV_PATHS[id]||NAV_PATHS.overview)+'"/></svg>';
 const rootHost = document.createElement("div");
 rootHost.id = "oarkieos-business-suite";
+if(WORKSPACE_MODE) rootHost.classList.add("workspace-mode");
 document.body.append(rootHost);
 const shadow = rootHost.attachShadow({mode:"open"});
 const css = document.createElement("link");
@@ -20,7 +37,7 @@ css.href = "/business-suite.css";
 shadow.append(css);
 const app = document.createElement("div");
 shadow.append(app);
-let opened = false, busy = false, tab = "overview", shop = null, sales = [], shops = [];
+let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
@@ -37,9 +54,9 @@ const box = (title, body, description="") => '<section class="panel"><div class=
 const button = (label,action,cls="secondary",attrs="") => '<button type="button" class="'+cls+'" data-action="'+action+'" '+attrs+'>'+safe(label)+'</button>';
 const submit = label => '<button class="primary" type="submit"'+(busy?' disabled':'')+'>'+safe(label)+'</button>';
 const foot = note => '<p class="notice">'+safe(note)+'</p>';
-const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Business Suite</em></strong><small>Offline business operations · v2.1</small></div></div>'+
+const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.0 Beta</small></div></div>'+
   '<div class="suite-actions">'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
-  button("Refresh","refresh","quiet")+button("Close","close","quiet close")+'</div></header>';
+  button("Refresh","refresh","quiet")+(WORKSPACE_MODE?button("Open POS","go-pos","primary"):button("Close","close","quiet close"))+'</div></header>';
 const suite = () => ensureSuite(shop?.backOffice);
 const getMeta = id => suite().catalog[id] || {};
 const productLabel = p => p.name + (p.sku?" · "+p.sku:"");
@@ -231,10 +248,10 @@ function reports() {
     foot("Profit is an estimate based on current product costs, not historical cost batches. Expenses are manual entries. Do not use as tax-certified accounting.");
 }
 function content() {
-  if (!shop) return '<div class="main-area"><section class="panel"><h2>No business yet</h2><p>Create a business from the POS business menu, then reopen Business Suite. Sunday Supply is a demo and is not included.</p>'+button("Refresh","refresh","primary")+'</section></div>';
+  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
   const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="returns"?returns():tab==="labels"?labels():reports();
-  return '<div class="workspace"><aside class="sidebar"><span class="nav-title">MANAGEMENT</span>'+
-    TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+safe(label)+'</button>').join("")+
+  return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
+    TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
     '<main class="main-area"><div class="page-heading"><div><small>'+safe(shop.shop.kind)+' / '+safe(shop.shop.name)+'</small><h2>'+safe(TABS.find(x=>x[0]===tab)?.[1]||"Business Suite")+'</h2></div><span class="status-chip">Offline first</span></div>'+
     (error?'<div role="alert" class="banner danger">'+safe(error)+'</div>':"")+
@@ -244,7 +261,7 @@ function content() {
     '<footer class="suite-footer">OarkieOS · Business Suite beta · Local data only · No cloud synchronization</footer></main></div>';
 }
 function render() {
-  app.innerHTML='<div class="launcher">'+button("↗ Business Suite","open","launcher-button")+'</div>'+
+  app.innerHTML=(WORKSPACE_MODE?"":'<div class="launcher">'+button("↗ Business Suite","open","launcher-button")+'</div>')+
     (opened?'<div class="overlay" role="presentation"><section role="dialog" aria-modal="true" aria-label="OarkieOS Business Suite" class="suite '+(busy?"is-busy":"")+'">'+
       head()+content()+'</section></div>':"");
 }
@@ -368,10 +385,11 @@ async function handleForm(form) {
 }
 app.addEventListener("click",async event=>{
   const tabButton=event.target.closest("[data-tab]");
-  if(tabButton) {tab=tabButton.dataset.tab;error="";flash="";render();return;}
+  if(tabButton) {const next=tabButton.dataset.tab;if(next==="checkout"||next==="orders"){window.location.assign("/pos.html"+(next==="orders"?"?view=orders":""));return;}tab=next;error="";flash="";render();return;}
   const action=event.target.closest("[data-action]")?.dataset.action;
   if(!action||busy)return;
   if(action==="open"){await openSuite();return;}
+  if(action==="go-pos"){window.location.assign("/pos.html");return;}
   if(action==="close"){opened=false;error="";render();return;}
   if(action==="reload"){window.location.reload();return;}
   if(action==="refresh"){await refresh();return;}
@@ -405,4 +423,9 @@ app.addEventListener("submit",async event=>{
 document.addEventListener("keydown",event=>{
   if(opened&&event.key==="Escape"&&!busy){opened=false;render();}
 });
-render();
+if(WORKSPACE_MODE){
+  void openSuite();
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    navigator.serviceWorker.register("/sw.js").catch(()=>{});
+  }
+}else render();
