@@ -2,16 +2,42 @@ import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
-  recordPurchaseReturn, code39Svg
+  recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
+  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
 } from "./business-core.mjs";
+import { REPORTS, getReport } from "./business-reports.mjs";
+import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
 
 const TABS = [
-  ["overview","Overview"],["catalog","Stock & pricing"],["purchases","Purchases"],
+  ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
+  ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
-  ["returns","Returns"],["labels","Barcode labels"],["reports","Reports"]
+  ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
+  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"]
 ];
+const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
+const NAV_PATHS = {
+ overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
+ checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
+ orders:"M7 3h10l4 4v14H3V3h4zm-1 8h12m-12 4h12",
+ invoices:"M4 3h13l4 4v14H4zM8 12h9m-9 4h9",
+ catalog:"M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0 8 4 8-4m-8 4v10",
+ purchases:"M3 4h2l2 11h12l2-8H6m3 12h.01M18 19h.01",
+ online:"M3 5h18v14H3V5zM7 9h10m-10 4h6m4 0h2",
+ suppliers:"M3 7l9-4 9 4v10l-9 4-9-4V7zm9 4v10",
+ customers:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m13-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3 4a4 4 0 0 1 4 4v5",
+ cashbook:"M3 6h18v13H3zM3 10h18m-13 5h4",
+ accounts:"M3 6h18v13H3zM3 10h18m-13 5h4",
+ staff:"M12 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2",
+ reminders:"M3 5h18v13H8l-5 3V5zM7 9h10m-10 4h7",
+ returns:"M3 7v5h5m-5 0a9 9 0 1 0 3-7",
+ labels:"M3 6v12m4-12v12m3-12v12m4-12v12m3-12v12m4-12v12",
+ reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7"
+};
+const navIcon = id => '<svg class="nav-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(NAV_PATHS[id]||NAV_PATHS.overview)+'"/></svg>';
 const rootHost = document.createElement("div");
 rootHost.id = "oarkieos-business-suite";
+if(WORKSPACE_MODE) rootHost.classList.add("workspace-mode");
 document.body.append(rootHost);
 const shadow = rootHost.attachShadow({mode:"open"});
 const css = document.createElement("link");
@@ -20,8 +46,9 @@ css.href = "/business-suite.css";
 shadow.append(css);
 const app = document.createElement("div");
 shadow.append(app);
-let opened = false, busy = false, tab = "overview", shop = null, sales = [], shops = [];
+let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
+let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
 const bdDate = ts => new Date(ts).toLocaleDateString("en-CA",{timeZone:"Asia/Dhaka"});
@@ -37,9 +64,9 @@ const box = (title, body, description="") => '<section class="panel"><div class=
 const button = (label,action,cls="secondary",attrs="") => '<button type="button" class="'+cls+'" data-action="'+action+'" '+attrs+'>'+safe(label)+'</button>';
 const submit = label => '<button class="primary" type="submit"'+(busy?' disabled':'')+'>'+safe(label)+'</button>';
 const foot = note => '<p class="notice">'+safe(note)+'</p>';
-const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Business Suite</em></strong><small>Offline business operations · v2.1</small></div></div>'+
+const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.0 Beta</small></div></div>'+
   '<div class="suite-actions">'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
-  button("Refresh","refresh","quiet")+button("Close","close","quiet close")+'</div></header>';
+  button("Refresh","refresh","quiet")+(WORKSPACE_MODE?button("Open POS","go-pos","primary"):button("Close","close","quiet close"))+'</div></header>';
 const suite = () => ensureSuite(shop?.backOffice);
 const getMeta = id => suite().catalog[id] || {};
 const productLabel = p => p.name + (p.sku?" · "+p.sku:"");
@@ -57,22 +84,61 @@ async function load(initial=false, requestedId=null) {
   const id = requestedId || readActiveId() || shop?.shop?.id;
   const previousId = shop?.shop?.id;
   const selected = shops.find(s=>s.id===id) || shops[0];
+  if(requestedId && selected){try{localStorage.setItem("posora.v1.offline.active",selected.id)}catch{}}
   shop = selected ? await readShop(selected.id) : null;
   sales = selected ? await readSales(selected.id) : [];
   if (initial) { needReload=false; error=""; flash=""; }
   if (selected && (!selectedSale || previousId !== selected.id)) selectedSale=sales[0]?.id || "";
 }
+
+function salesTrend(){
+ const days=Array.from({length:14},(_,i)=>bdDate(Date.now()-(13-i)*86400000));
+ const sums=Object.fromEntries(days.map(x=>[x,0]));
+ for(const x of sales){const d=bdDate(x.created);if(d in sums)sums[d]+=x.total;}
+ const data=days.map(day=>sums[day]),maximum=Math.max(100,...data),width=750,height=170,pad=22;
+ const points=data.map((value,i)=>({x:pad+(width-2*pad)*i/13,y:height-pad-(height-2*pad)*value/maximum}));
+ const path=points.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
+ const area=path+" L"+points.at(-1).x+" "+(height-pad)+" L"+points[0].x+" "+(height-pad)+" Z";
+ const dots=points.map((p,i)=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.8" fill="#60945c"><title>'+safe(days[i])+' · '+amountText(data[i])+'</title></circle>').join("");
+ return '<div class="trend"><div class="trend-head"><div><h3>Sales performance</h3><p>Last 14 days · Recorded POS invoices</p></div><span>'+amountText(data.reduce((a,b)=>a+b,0))+'<small>2-week POS sales</small></span></div>'+
+  '<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Actual POS sales over the past 14 days" preserveAspectRatio="none">'+
+  '<path d="'+area+'" fill="#dcefd8" opacity=".78"/><path d="'+path+'" stroke="#5d9158" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</svg>'+
+  '<div class="trend-axis"><span>'+safe(days[0])+'</span><span>'+safe(days.at(-1))+'</span></div></div>';
+}
+
 function overview() {
   const s=suite(), m=summarize(shop,sales);
-  const cards=[["Today's sales",m.todaySales],["Recorded sales",m.grossSales],["Recorded refunds",m.returns],["Supplier net balance",m.supplierDueTotal],["Customer dues (manual)",m.customerDueTotal],["Recorded expenses",m.expenses]];
+  const delivered=s.onlineOrders.filter(x=>x.status==="Delivered");
+  const onlineRevenue=delivered.reduce((a,x)=>a+x.total,0);
+  const codReceivable=delivered.filter(x=>x.payment==="COD").reduce((a,x)=>a+remainingCod(s,x.id),0);
+  const cards=[["Today's POS sales",m.todaySales],["All POS sales",m.grossSales],["Delivered online",onlineRevenue],
+    ["Outstanding COD",codReceivable],["Customer dues",m.customerDueTotal],["Supplier balance",m.supplierDueTotal],
+    ["Recorded refunds",m.returns],["Recorded expenses",m.expenses]];
   const alerts=shop.products.filter(p=>p.stock!==null && p.stock <= (s.catalog[p.id]?.lowStock||0) && s.catalog[p.id]?.lowStock>0);
   const expired=shop.products.filter(p=>s.catalog[p.id]?.expiry && s.catalog[p.id].expiry < bdDate(Date.now()));
-  return '<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+
+  const missingCost=shop.products.filter(p=>!s.catalog[p.id]?.cost).length;
+  const pendingOnline=s.onlineOrders.filter(o=>!["Delivered","Cancelled","RTO"].includes(o.status)).length;
+  const quick='<div class="quick-actions">'+
+    button("New sale","go-pos","primary")+
+    button("Add purchase","quick-purchases","secondary")+
+    button("Online order","quick-online","secondary")+
+    button("Record expense","quick-cashbook","secondary")+
+    button("Reports","quick-reports","secondary")+'</div>';
+  const notes=[
+    alerts.length?["Low stock",alerts.length+" product(s) below reorder level","catalog"]:null,
+    missingCost?["Missing product costs",missingCost+" product(s) need purchase cost","catalog"]:null,
+    codReceivable>0?["COD payouts",amountText(codReceivable)+" still receivable","online"]:null,
+    pendingOnline?["Pending online orders",pendingOnline+" order(s) need processing","online"]:null
+  ].filter(Boolean);
+  const actionCenter='<div class="action-center"><div class="action-head"><h3>Action center</h3><p>Your next actions, based on recorded business data</p></div>'+
+    (notes.length?'<div class="attention-grid">'+notes.map(([title,desc,to])=>'<button class="attention-item" data-tab="'+to+'"><strong>'+safe(title)+'</strong><span>'+safe(desc)+'</span><em>Review →</em></button>').join("")+'</div>':'<p class="empty">No alerts in the available records.</p>')+'</div>';
+  return quick+'<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+salesTrend()+actionCenter+
     '<div class="two">'+
     box("Stock alerts", rows(["Product","On hand","Reorder point"],alerts.slice(0,10).map(p=>[safe(p.name),safe(inventoryCount(p)),qtyText(s.catalog[p.id].lowStock)]),"No low-stock alerts."), "Configure reorder levels under Stock & pricing.")+
     box("Expiry watch",rows(["Product","Expiry date"],expired.slice(0,10).map(p=>[safe(p.name),safe(s.catalog[p.id].expiry)]),"No expired products in tracked product-level dates."),"Product-level dates; batch/lot expiry is a later module.")+
     '</div>'+
     box("Recent purchases",rows(["Date","Product","Supplier","Total"],s.purchases.slice(0,8).map(p=>[safe(date(p.at)),safe(p.productName),safe(s.suppliers.find(x=>x.id===p.supplierId)?.name||"Removed supplier"),amountText(p.total)])))+
+    box("Recent online orders",rows(["Date","Customer","Channel","Status","Total"],s.onlineOrders.slice(0,8).map(o=>[safe(date(o.at)),safe(o.customer),safe(o.channel),safe(o.status),amountText(o.total)])))+
     foot("Revenue comes from recorded POS sales. Manual cashbook entries, purchases and refunds are shown separately; this is not yet a certified accounting ledger.");
 }
 function catalog() {
@@ -106,6 +172,7 @@ function purchases() {
     field("Quantity","quantity","number",1,'min="0.001" step="0.001" required')+
     field("Unit cost ৳","unitCost","number","","min=\"0.01\" step=\"0.01\" required")+
     field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
+    select("Payment account","method",ACCOUNTS.map(a=>[a,a]))+
     field("Reference / note","note","text","",'maxlength="240"')+
     submit("Record purchase & restock")+'</form>';
   const entries=s.purchases.slice(0,60).map(p=>[safe(date(p.at)),safe(p.productName),qtyText(p.qty),amountText(p.total),amountText(p.total-p.paid)]);
@@ -140,6 +207,7 @@ function customers() {
   const form=!s.customers.length?foot("Add a customer first."):'<form class="form-grid" data-form="customerLedger">'+
     select("Customer","customerId",s.customers.map(x=>[x.id,x.name]))+
     select("Entry type","kind",[["due","New due / credit"],["collection","Due collection"]])+
+    select("Payment account (collection)","account",ACCOUNTS.map(a=>[a,a]))+
     field("Amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
     field("Reference / note","note","text","",'maxlength="160"')+submit("Save ledger entry")+'</form>';
   const profiles=s.customers.map(x=>{
@@ -166,6 +234,179 @@ function cashbook() {
     '<div class="two">'+box("Manual cashbook movements",rows(["Account","Net change"],totals))+
     box("Recent entries",rows(["Date","Type","Category","Amount"],s.cashbook.slice(0,20).map(x=>[safe(date(x.at)),safe(x.kind),safe(x.category),amountText(x.amount)])))+'</div>';
 }
+
+
+
+function invoiceCenter(){
+ const s=suite();
+ const config=s.businessSettings||{};
+ const sale=sales.find(x=>x.id===selectedSale)||sales[0];
+ const setup='<form data-form="invoiceSettings" class="form-grid">'+
+  field("Business contact","phone","text",config.phone||"",'maxlength="40"')+
+  field("Business address","address","text",config.address||"",'maxlength="120"')+
+  field("Receipt footer","footer","text",config.footer||"",'maxlength="150"')+
+  submit("Save invoice branding")+'</form>';
+ if(!sale)return box("Invoice Studio",foot("Complete a sale at the POS Counter first. Invoices will appear automatically."))+
+  box("Invoice branding",setup);
+ const refund=s.returns.filter(x=>x.saleId===sale.id).reduce((sum,x)=>sum+x.refund,0);
+ const picker=select("Select saved receipt","invoiceId",sales.slice(0,300).map(x=>[x.id,"PS-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),sale.id,'data-invoice-select="1"');
+ return box("Premium invoice actions",picker+
+   '<div class="invoice-toolbar">'+button("Print A4","invoice-print","primary")+
+   button("Download PNG","invoice-png","secondary")+
+   button("Share image","invoice-share","secondary")+
+   button("Original 58/80mm templates","invoice-legacy","secondary")+'</div>'+
+   foot("Printing uses your browser's print dialog. PNG is a high-resolution rendered image. Share uses your device's native Share feature when supported."))+
+   '<div class="invoice-stage">'+invoiceMarkup(shop.shop,sale,config,refund)+'</div>'+
+   box("Business invoice branding",setup,
+   "Business name comes from the original POS. Contact/address/footer are saved for this business and included in its backup.");
+}
+async function invoiceImageBlob(){
+ const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ if(!receipt)throw new Error("No saved receipt is selected.");
+ const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+ return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund)};
+}
+async function invoiceDownloadImage(){
+ const {receipt,blob}=await invoiceImageBlob();
+ download("oarkieos-invoice-"+String(receipt.serial).padStart(5,"0")+".png",blob);
+ flash="Invoice image downloaded.";render();
+}
+async function invoiceNativeShare(){
+ const {receipt,blob}=await invoiceImageBlob();
+ if(!navigator.share || !navigator.canShare)throw new Error("Native image sharing is unavailable on this browser. Use Download PNG.");
+ const file=new File([blob],"oarkieos-invoice-"+receipt.serial+".png",{type:"image/png"});
+ if(!navigator.canShare({files:[file]}))throw new Error("File sharing is not supported by this device. Use Download PNG.");
+ await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
+}
+
+function onlineOrders(){
+ const s=suite();
+ const items=shop.products.filter(p=>p.unit!=="service"&&p.unit!=="hour");
+ const eligible=s.onlineOrders.filter(x=>x.status==="Delivered"&&x.payment==="COD"&&remainingCod(s,x.id)>0);
+ const form=!items.length?foot("Add a physical product in POS Catalog before recording online orders."):'<form data-form="onlineNew" class="form-grid online-form">'+
+  select("Source","channel",ONLINE_CHANNELS.map(c=>[c,c]))+
+  select("Product","productId",items.map(p=>[p.id,productLabel(p)]),"",'data-online-product="1"')+
+  field("Quantity","quantity","number",1,'min="0.001" step="0.001" required')+
+  field("Unit selling price ৳","unitPrice","number",items[0].price/100,'min="0.01" step="0.01" required')+
+  field("Customer name","customer","text","",'maxlength="90" required')+
+  field("Customer phone","phone","tel","",'maxlength="30" required')+
+  field("Delivery address","address","text","",'maxlength="240" required')+
+  field("Delivery charge to customer ৳","shipping","number",0,'min="0" step="0.01" required')+
+  field("Discount ৳","discount","number",0,'min="0" step="0.01" required')+
+  select("Payment type","payment",[["COD","Cash on delivery"],["Prepaid","Prepaid"]])+
+  field("Already received ৳","paid","number",0,'min="0" step="0.01" required')+
+  select("Received into","account",ACCOUNTS.map(a=>[a,a]),"bKash")+
+  field("Remarks / order reference","remarks","text","",'maxlength="240"')+
+  submit("Create order & reserve stock")+'</form>';
+ const activeOrders=s.onlineOrders.filter(x=>!["Delivered","Cancelled","RTO"].includes(x.status));
+ const stage= !activeOrders.length?foot("No active orders need fulfillment."):'<form data-form="onlineStatus" class="form-grid">'+
+  select("Order","orderId",activeOrders.map(x=>[x.id,x.customer+" · "+x.productName+" · "+x.status]))+
+  select("Move to status","status",ONLINE_STATUS.filter(x=>x!=="New").map(x=>[x,x]))+
+  select("Courier for Shipped status","courier",COURIERS.map(x=>[x,x]))+
+  field("Courier tracking reference","tracking","text","",'maxlength="120"')+
+  select("RTO item condition","restock",[["yes","Resellable: restock"],["no","Damaged: do not restock"]])+
+  submit("Update order status")+'</form>';
+ const settlement= !eligible.length?foot("No delivered COD orders are awaiting settlement."):'<form data-form="codSettlement" class="form-grid">'+
+  select("Delivered COD order","orderId",eligible.map(x=>[x.id,x.customer+" · "+amountText(remainingCod(s,x.id))+" remaining"]))+
+  field("Collected COD ৳","gross","number","","min=\"0.01\" step=\"0.01\" required")+
+  field("Courier fee deducted ৳","fee","number",0,'min="0" step="0.01" required')+
+  select("Payout into","account",ACCOUNTS.map(a=>[a,a]),"Bank")+
+  field("Payout / transaction reference","reference","text","",'maxlength="160"')+
+  submit("Record received COD payout")+'</form>';
+ const open=s.onlineOrders.filter(x=>!["Cancelled","RTO","Delivered"].includes(x.status));
+ const delivered=s.onlineOrders.filter(x=>x.status==="Delivered");
+ const stats='<div class="metrics">'+[
+  ["Online orders",s.onlineOrders.length,0],["Awaiting fulfillment",open.length,0],
+  ["Delivered value",delivered.reduce((n,x)=>n+x.total,0),1],
+  ["COD still receivable",eligible.reduce((n,x)=>n+remainingCod(s,x.id),0),1]
+ ].map(([title,value,isMoney])=>'<div class="metric"><span>'+safe(title)+'</span><strong>'+(isMoney?amountText(value):num(value))+'</strong></div>').join("")+'</div>';
+ const list=s.onlineOrders.slice(0,100).map(x=>[safe(date(x.at)),safe(x.customer),safe(x.channel),safe(x.productName),
+  qtyText(x.qty),amountText(x.total),'<span class="order-chip '+safe(x.status.toLowerCase())+'">'+safe(x.status)+'</span>',
+  x.payment==="COD"?amountText(remainingCod(s,x.id)):"Prepaid",
+  safe(x.courier!=="Not assigned"?x.courier+" · "+x.tracking:"—")]);
+ const settlements=s.codSettlements.slice(0,40).map(x=>[safe(date(x.at)),safe(s.onlineOrders.find(o=>o.id===x.orderId)?.customer||"Removed"),amountText(x.gross),amountText(x.fee),amountText(x.net),safe(x.account)]);
+ return stats+
+   box("New online order",form,"Manual Facebook, WhatsApp, Instagram, phone and website orders. Reserves existing product stock. No API auto-import yet.")+
+   '<div class="two">'+box("Order fulfillment",stage,"New → Confirmed → Packed → Shipped → Delivered, or Cancelled / RTO with safe stock restoration.")+
+   box("COD reconciliation",settlement,"Enter a courier payout only after funds have actually arrived. Gross minus fee is added to the recorded destination account.")+'</div>'+
+   box("All online orders",rows(["Date","Customer","Channel","Product","Qty","Total","Status","COD due","Courier"],list))+
+   box("Received courier settlements",rows(["Date","Customer","Gross","Fee","Net","Account"],settlements))+
+   foot("Courier names and tracking IDs are manually recorded. This module does not automatically book, verify or track parcels using courier APIs. COD payment records are also manual and must be reconciled with real statements.");
+}
+
+function accounts() {
+ const s=suite();
+ const info=ACCOUNTS.map(a=>[safe(a),amountText(s.accountOpening[a]||0),amountText(accountMovement(s,sales,a).recorded)]);
+ const opening='<form data-form="opening" class="form-grid">'+
+   select("Account","account",ACCOUNTS.map(a=>[a,a]))+
+   field("Opening balance ৳","opening","number",0,'min="0" step="0.01" required')+
+   submit("Set opening balance")+'</form>';
+ const transfer='<form data-form="transfer" class="form-grid">'+
+   select("From","from",ACCOUNTS.map(a=>[a,a]))+
+   select("To","to",ACCOUNTS.map(a=>[a,a]))+
+   field("Amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
+   field("Reference","note","text","",'maxlength="160"')+
+   submit("Record transfer")+'</form>';
+ const recent=s.transfers.map(x=>[safe(date(x.at)),safe(x.from),safe(x.to),amountText(x.amount)]);
+ return box("Recorded account movements",
+   rows(["Account","Opening","Recorded balance"],info),
+   "Calculated from the selected business's recorded POS sales, supplier payments, due collections, manual income/expenses and transfers; not bank-verified.")+
+   '<div class="two">'+box("Opening balances",opening)+box("Transfer between accounts",transfer)+'</div>'+
+   box("Transfer history",rows(["Date","From","To","Amount"],recent))+
+   foot("Card/MFS records are not payment settlement confirmation. Refunds remain in separate return records until manually paid and reconciled.");
+}
+function staff() {
+ const s=suite(), active=s.staff.filter(x=>x.active),today=bdDate(Date.now());
+ const add='<form data-form="staff" class="form-grid">'+
+   field("Employee name","name","text","",'maxlength="90" required')+
+   select("Role","role",[["Cashier","Cashier"],["Manager","Manager"],["Accountant","Accountant"],["Inventory","Inventory"],["Salesperson","Salesperson"],["Staff","Staff"]])+
+   field("Monthly salary ৳","salary","number",0,'min="0" step="0.01" required')+
+   field("Phone","phone","text","",'maxlength="40"')+submit("Add employee")+'</form>';
+ const attend=!active.length?foot("Create an employee first."):'<form data-form="attendance" class="form-grid">'+
+   select("Employee","staffId",active.map(e=>[e.id,e.name]))+
+   select("Action","action",[["in","Check in"],["out","Check out"]])+
+   field("Date","date","date",today,'required')+
+   submit("Save attendance")+'</form>';
+ const payroll=!active.length?foot("Add staff before preparing payroll."):'<form data-form="payroll" class="form-grid">'+
+   select("Employee","staffId",active.map(e=>[e.id,e.name+" · "+amountText(e.salary)+"/month"]))+
+   field("Salary month","month","month",today.slice(0,7),'required')+
+   field("Bonus ৳","bonus","number",0,'min="0" step="0.01" required')+
+   field("Deduction ৳","deduction","number",0,'min="0" step="0.01" required')+
+   field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
+   select("Paid from","account",ACCOUNTS.map(a=>[a,a]))+
+   submit("Record payroll")+'</form>';
+ const rowsStaff=s.staff.map(e=>[safe(e.name),safe(e.role),safe(e.phone||"—"),amountText(e.salary),e.active?"Active":"Inactive"]);
+ const rowsAttendance=s.attendance.slice(0,45).map(x=>[safe(x.date),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),safe(date(x.checkIn)),x.checkOut?safe(date(x.checkOut)):"Checked in"]);
+ const payrollRows=s.payroll.slice(0,40).map(x=>[safe(x.month),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.payable),amountText(x.paid),amountText(x.payable-x.paid)]);
+ return '<div class="two">'+box("New employee",add)+box("Attendance",attend)+'</div>'+
+   box("Staff directory",rows(["Name","Role","Phone","Monthly salary","Status"],rowsStaff))+
+   '<div class="two">'+box("Payroll",payroll,"Monthly pay less deductions plus bonus; recorded payments also enter the cashbook once.")+
+   box("Recent attendance",rows(["Date","Employee","Check in","Check out"],rowsAttendance))+'</div>'+
+   box("Salary history",rows(["Month","Employee","Payable","Paid","Remaining"],payrollRows))+
+   foot("These are local employee records, not real access-controlled user logins. Secure permissions need cloud authentication and server enforcement.");
+}
+function reminders(){
+ const s=suite(), debtors=s.customers.map(x=>({...x,due:customerDue(s,x.id)})).filter(x=>x.due>0);
+ const list=rows(["Customer","Phone","Outstanding","SMS"],debtors.map(x=>[
+   safe(x.name),safe(x.phone||"No number"),amountText(x.due),
+   x.phone?button("Draft SMS","sms-"+x.id,"secondary"):"—"
+ ]),"No outstanding customer dues in the manual ledger.");
+ return box("Customer due reminders",list,
+   "Compose an SMS with the customer's due amount. This opens the device's SMS application; it does not send messages automatically.")+
+   box("Bulk reminder export",'<div class="report-actions">'+button("Download SMS queue CSV","sms-export","primary")+'</div>'+
+   foot("Use this CSV with your own authorized SMS gateway after confirming customer consent. No delivery is claimed."),
+   "Exports phone, name, amount and message for customers with unpaid dues.")+
+   foot("Marketing SMS and automated gateway delivery are not enabled. Respect customer opt-out preferences and local consent requirements.");
+}
+function reminderText(item){
+ return "Hello "+item.name+", your outstanding balance with "+shop.shop.name+" is "+amountText(customerDue(suite(),item.id))+". Please contact us if you have already paid. Thank you.";
+}
+function downloadReminders(){
+ const s=suite(),list=s.customers.filter(x=>x.phone&&customerDue(s,x.id)>0).map(x=>[x.name,x.phone,(customerDue(s,x.id)/100).toFixed(2),reminderText(x)]);
+ download("oarkieos-due-reminders-"+bdDate(Date.now())+".csv",new Blob([csv([["Name","Phone","Due BDT","Message"],...list])],{type:"text/csv;charset=utf-8"}));
+ flash="Reminder CSV exported. No SMS was sent.";render();
+}
+
 function returns() {
   const s=suite(), sale=sales.find(x=>x.id===selectedSale);
   const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
@@ -176,6 +417,7 @@ function returns() {
     (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
     (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
     (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
+    (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
     (available.length?field("Reason / note","reason","text","",'maxlength="120"'):"")+
     (available.length?submit("Record invoice-linked return"):"")+'</form>';
   return box("Sales return",form,"Checks the original receipt and prevents excess quantity or duplicate refunds. Refund recording does not send money through a payment provider.")+
@@ -212,29 +454,107 @@ function printLabels(form){
   popup.setTimeout(()=>{try{popup.print();}catch{}},500);
 }
 
-function reports() {
-  const s=suite();
-  const costOfGoods = sales.reduce((sum, sale) => sum + sale.lines.reduce((t,l) => t + Math.round((s.catalog[l.id]?.cost||0)*l.qty/1000),0),0);
-  const returnedCost = s.returns.filter(x=>x.restock).reduce((sum,x)=>sum+Math.round((s.catalog[x.productId]?.cost||0)*x.qty/1000),0);
-  const summary=summarize(shop,sales), net=summary.grossSales-summary.returns;
-  const grossMargin=net-costOfGoods+returnedCost;
-  const afterExpenses=grossMargin-summary.expenses;
-  const blocks=[["Gross POS sales",summary.grossSales],["Returns / refunds",-summary.returns],["Net sales",net],["Estimated cost of goods",-costOfGoods+returnedCost],["Estimated gross margin",grossMargin],["After recorded expenses",afterExpenses]];
-  return '<div class="metrics">'+blocks.map(([label,v])=>'<div class="metric"><span>'+safe(label)+'</span><strong>'+amountText(v)+'</strong></div>').join("")+'</div>'+
-    box("Download CSV reports",'<div class="report-actions">'+
-      [["sales","Sales"],["inventory","Inventory"],["purchases","Purchases"],["suppliers","Supplier balances"],["customers","Customer dues"],["cashbook","Income & expenses"],["returns","Returns"],["purchaseReturns","Purchase returns"],["profit","Product profit estimate"]]
-        .map(([id,label])=>button(label+" ↓","export-"+id)).join("")+'</div>',
-      "Exports open in Excel or Sheets. CSV includes all records in the selected business.")+
-    box("Full business backup",'<div class="report-actions">'+button("Download complete business JSON","backup","primary")+'</div>'+
-      foot("Includes the current POS catalog, receipts, back-office transactions and pricing metadata. Store it outside this browser."),
-      "Existing Posora restore can import this format after the back-office preservation patch.")+
-    foot("Profit is an estimate based on current product costs, not historical cost batches. Expenses are manual entries. Do not use as tax-certified accounting.");
+
+function currentReport(){
+ const report=getReport(reportId,{shop,sales,backOffice:shop.backOffice});
+ let indices=report.rows.map((r,i)=>i);
+ if(reportSearch.trim()){
+  const query=reportSearch.trim().toLowerCase();
+  indices=indices.filter(i=>report.rows[i].some(cell=>String(cell||"").toLowerCase().includes(query)));
+ }
+ const dateCol=report.columns.findIndex(c=>/^(Date|Day|Month|Year|Week starting)$/i.test(c));
+ if(dateCol>=0 && (reportFrom||reportTo)){
+  indices=indices.filter(i=>{
+    const raw=String(report.rows[i][dateCol]||"");
+    const key=raw.length===4?raw+"-01-01":raw.length===7?raw+"-01":raw;
+    return (!reportFrom||key>=reportFrom)&&(!reportTo||key<=reportTo);
+  });
+ }
+ return {...report, rows: indices.map(i=>report.rows[i])};
 }
+function reports(){
+ const report=currentReport();
+ const categories=[...new Set(REPORTS.map(x=>x.section))];
+ const metrics='<div class="reports-summary"><div><span class="reports-number">'+REPORTS.length+'</span><span>data-backed report types</span></div><div><span class="reports-number">'+report.rows.length+'</span><span>matching records</span></div><div><span class="reports-number">'+categories.length+'</span><span>business categories</span></div></div>';
+ const choice=select("Select report","reportId",REPORTS.map(x=>[x.id,x.section+" · "+x.name]),reportId,'data-report-select="1"');
+ const filter='<form class="filter-form" data-form="reportFilter">'+
+   field("Search rows","query","search",reportSearch,'placeholder="Search values"')+
+   field("From","from","date",reportFrom)+field("To","to","date",reportTo)+submit("Apply filters")+
+   '</form>';
+ const th='<tr>'+report.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr>';
+ const body=report.rows.slice(0,150).map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join("")+'</tr>').join("");
+ const preview='<div class="table-wrap"><table class="report-preview"><thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
+ const nav='<div class="report-actions">'+button("Export Excel-compatible CSV","report-csv","primary")+
+   button("Print report","report-print","secondary")+button("Download report image","report-png","secondary")+'</div>';
+ return metrics+box("Business report explorer",choice+filter+
+   '<div class="report-heading"><div><strong>'+safe(report.name)+'</strong><small>'+safe(report.section)+' · '+num(report.rows.length)+' matching rows</small></div>'+nav+'</div>'+
+   (report.rows.length?preview:'<p class="empty">No transactions match this report and filters.</p>')+
+   (report.rows.length>150?foot("Showing first 150 rows. CSV export includes all matching rows."):""),
+   "Every report is calculated from the current business's actual recorded data. Select a report and choose export or print.")+
+   box("Full business backup",'<div class="report-actions">'+button("Download complete business JSON","backup","primary")+'</div>'+
+   foot("Includes original POS catalog/receipts plus back-office transactions and pricing metadata. Keep it outside this browser."))+
+   foot("Profit uses current cost estimates, not historical FIFO/batch costs. Unrecorded transactions cannot appear in reports.");
+}
+function reportFilename(suffix){
+ return "oarkieos-"+reportId+"-"+bdDate(Date.now())+suffix;
+}
+function reportToCsv(){
+ const r=currentReport(),content=csv([r.columns,...r.rows]);
+ download(reportFilename(".csv"),new Blob([content],{type:"text/csv;charset=utf-8"}));
+ flash="Report exported as Excel-compatible CSV (all matching rows).";render();
+}
+function printReport(){
+ const r=currentReport(),popup=window.open("","_blank");
+ if(!popup)throw new Error("Allow pop-ups to print your report.");
+ const rows=r.rows.slice(0,500);
+ const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#1d231c}h1{font-size:23px;margin:0 0 4px}p{color:#697669;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#e8f3e4;font-weight:700}th,td{padding:7px 8px;border:1px solid #d7e3d3;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
+ const table='<table><thead><tr>'+r.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr></thead><tbody>'+
+   rows.map(row=>'<tr>'+row.map(cell=>'<td>'+safe(cell)+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+ popup.document.open();
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+(r.rows.length>500?' · first 500 printed':'')+'</p>'+table+'</body></html>');
+ popup.document.close();popup.focus();
+ popup.setTimeout(()=>{try{popup.print()}catch{}},450);
+}
+function imageReport(){
+ const r=currentReport(),rows=r.rows.slice(0,50);
+ const width=1440,pad=40,cols=r.columns.length,colWidth=(width-pad*2)/Math.max(1,cols),rh=34;
+ const height=145+(rows.length+1)*rh+34;
+ const canvas=document.createElement("canvas");
+ canvas.width=width;canvas.height=Math.max(260,height);
+ const ctx=canvas.getContext("2d");
+ if(!ctx)throw new Error("This device does not support canvas image export.");
+ ctx.fillStyle="#fff";ctx.fillRect(0,0,width,canvas.height);
+ ctx.fillStyle="#1e3121";ctx.font="bold 28px system-ui";ctx.fillText("OarkieOS",pad,48);
+ ctx.fillStyle="#60725f";ctx.font="15px system-ui";ctx.fillText(r.name+" · "+shop.shop.name,pad,77);
+ ctx.fillStyle="#89958a";ctx.font="12px system-ui";ctx.fillText(bdDate(Date.now())+" · first "+rows.length+" / "+r.rows.length+" matching rows",pad,101);
+ const y0=121;ctx.fillStyle="#e9f3e6";ctx.fillRect(pad,y0,width-pad*2,rh);
+ function write(row,y,bold){
+   ctx.font=(bold?"bold ":"")+"12px system-ui";
+   for(let i=0;i<r.columns.length;i++){
+     const x=pad+i*colWidth+8;
+     let value=String(row[i]??"");
+     while(value.length>3&&ctx.measureText(value).width>colWidth-18)value=value.slice(0,-2)+"…";
+     ctx.fillStyle=bold?"#324b30":"#354437";
+     ctx.fillText(value,x,y+23);
+   }
+ }
+ write(r.columns,y0,true);
+ rows.forEach((row,i)=>{
+   const y=y0+(i+1)*rh;
+   if(i%2){ctx.fillStyle="#f7faf6";ctx.fillRect(pad,y,width-pad*2,rh);}
+   write(row,y,false);
+ });
+ canvas.toBlob(blob=>{
+   if(blob)download(reportFilename(".png"),blob);
+   else {error="PNG export failed; try CSV instead.";render();}
+ },"image/png");
+}
+
 function content() {
-  if (!shop) return '<div class="main-area"><section class="panel"><h2>No business yet</h2><p>Create a business from the POS business menu, then reopen Business Suite. Sunday Supply is a demo and is not included.</p>'+button("Refresh","refresh","primary")+'</section></div>';
-  const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="returns"?returns():tab==="labels"?labels():reports();
-  return '<div class="workspace"><aside class="sidebar"><span class="nav-title">MANAGEMENT</span>'+
-    TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+safe(label)+'</button>').join("")+
+  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
+  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
+  return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
+    TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
     '<main class="main-area"><div class="page-heading"><div><small>'+safe(shop.shop.kind)+' / '+safe(shop.shop.name)+'</small><h2>'+safe(TABS.find(x=>x[0]===tab)?.[1]||"Business Suite")+'</h2></div><span class="status-chip">Offline first</span></div>'+
     (error?'<div role="alert" class="banner danger">'+safe(error)+'</div>':"")+
@@ -244,7 +564,7 @@ function content() {
     '<footer class="suite-footer">OarkieOS · Business Suite beta · Local data only · No cloud synchronization</footer></main></div>';
 }
 function render() {
-  app.innerHTML='<div class="launcher">'+button("↗ Business Suite","open","launcher-button")+'</div>'+
+  app.innerHTML=(WORKSPACE_MODE?"":'<div class="launcher">'+button("↗ Workspace","go-home","launcher-button")+'</div>')+
     (opened?'<div class="overlay" role="presentation"><section role="dialog" aria-modal="true" aria-label="OarkieOS Business Suite" class="suite '+(busy?"is-busy":"")+'">'+
       head()+content()+'</section></div>':"");
 }
@@ -317,7 +637,11 @@ async function handleForm(form) {
   const f=Object.fromEntries(new FormData(form).entries());
   let stockTouched=false;
   await mutateShop(shop.shop.id,(st,s)=>{
-    if(type==="supplier") {
+    if(type==="invoiceSettings") {
+      const address=String(f.address||"").trim(),phone=String(f.phone||"").trim(),footer=String(f.footer||"").trim();
+      if(address.length>120||phone.length>40||footer.length>150)throw new Error("Invoice branding text is too long.");
+      s.businessSettings={...s.businessSettings,address,phone,footer};
+    } else if(type==="supplier") {
       const name=requireName(f.name,"Supplier name");
       if (s.suppliers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Supplier already exists.");
       s.suppliers.push({id:makeId(),name,phone:String(f.phone||"").slice(0,40)});
@@ -325,6 +649,12 @@ async function handleForm(form) {
       const name=requireName(f.name,"Customer name");
       if(s.customers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Customer already exists.");
       s.customers.push({id:makeId(),name,phone:String(f.phone||"").slice(0,40)});
+    } else if(type==="onlineNew") {
+      createOnlineOrder(st,s,f); stockTouched=true;
+    } else if(type==="onlineStatus") {
+      updateOnlineOrder(st,s,f.orderId,f.status,f.courier,f.tracking,f.restock==="yes");stockTouched=true;
+    } else if(type==="codSettlement") {
+      recordCodSettlement(s,f.orderId,f);
     } else if(type==="supplierPay") {
       const supplier=s.suppliers.find(x=>x.id===f.supplierId);
       if(!supplier) throw new Error("Supplier missing.");
@@ -335,12 +665,25 @@ async function handleForm(form) {
       recordPurchase(st,s,f); stockTouched=true;
     } else if(type==="purchaseReturn") {
       recordPurchaseReturn(st,s,f.purchaseId,f.quantity,f.reason);stockTouched=true;
+    } else if(type==="opening") {
+      if(!ACCOUNTS.includes(f.account))throw new Error("Invalid account.");
+      s.accountOpening[f.account]=cents(f.opening);
+    } else if(type==="transfer") {
+      recordTransfer(s,f);
+    } else if(type==="staff") {
+      recordStaff(s,f);
+    } else if(type==="attendance") {
+      if(f.action==="in")checkStaffIn(s,f.staffId,f.date);
+      else if(f.action==="out")checkStaffOut(s,f.staffId,f.date);
+      else throw new Error("Invalid attendance action.");
+    } else if(type==="payroll") {
+      recordPayroll(s,f);
     } else if(type==="customerLedger") {
       if(!s.customers.some(x=>x.id===f.customerId)) throw new Error("Customer missing.");
       if(!["due","collection"].includes(f.kind)) throw new Error("Invalid ledger entry.");
       const amount=requirePositiveAmount(f.amount);
       if(f.kind==="collection"&&amount>customerDue(s,f.customerId)) throw new Error("Collection exceeds outstanding balance.");
-      s.customerLedger.unshift({id:makeId(),at:Date.now(),customerId:f.customerId,kind:f.kind,amount,note:String(f.note||"").slice(0,160)});
+      s.customerLedger.unshift({id:makeId(),at:Date.now(),customerId:f.customerId,kind:f.kind,account:f.account||"Cash",amount,note:String(f.note||"").slice(0,160)});
     } else if(type==="cashbook") {
       if(!["expense","income"].includes(f.kind)) throw new Error("Invalid entry.");
       if(!["Cash","Bank","bKash","Nagad","Card"].includes(f.account)) throw new Error("Invalid account.");
@@ -368,14 +711,47 @@ async function handleForm(form) {
 }
 app.addEventListener("click",async event=>{
   const tabButton=event.target.closest("[data-tab]");
-  if(tabButton) {tab=tabButton.dataset.tab;error="";flash="";render();return;}
+  if(tabButton) {const next=tabButton.dataset.tab;if(next==="checkout"||next==="orders"){window.location.assign("/pos.html"+(next==="orders"?"?view=orders":""));return;}tab=next;error="";flash="";render();return;}
   const action=event.target.closest("[data-action]")?.dataset.action;
   if(!action||busy)return;
   if(action==="open"){await openSuite();return;}
+  if(action==="go-pos"){window.location.assign("/pos.html");return;}
+  if(action==="go-home"){window.location.assign("/");return;}
+  if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
+  if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
+  if(action==="invoice-print"){
+    try{
+      const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+      if(!receipt)throw new Error("Select an invoice.");
+      const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+      printInvoice(shop.shop,receipt,suite().businessSettings,refund);
+      error="";
+    }catch(e){error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-png"){
+    try{await invoiceDownloadImage();error="";}
+    catch(e){error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-share"){
+    try{await invoiceNativeShare();error="";}
+    catch(e){if(e.name!=="AbortError"){error=e.message||String(e);render();}}
+    return;
+  }
   if(action==="close"){opened=false;error="";render();return;}
   if(action==="reload"){window.location.reload();return;}
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
+  if(action==="sms-export"){downloadReminders();return;}
+  if(action==="report-csv"){reportToCsv();return;}
+  if(action==="report-print"){try{printReport();error="";}catch(e){error=e.message||String(e);render();}return;}
+  if(action==="report-png"){try{imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
+  if(action.startsWith("sms-")){
+    const person=suite().customers.find(x=>x.id===action.slice(4));
+    if(!person||!person.phone||customerDue(suite(),person.id)<=0){error="No valid customer due and phone for this reminder.";render();return;}
+    window.location.href="sms:"+encodeURIComponent(person.phone)+"?body="+encodeURIComponent(reminderText(person));return;
+  }
   if(action.startsWith("export-")){exportReport(action.slice(7));return;}
   if(action==="retail"||action==="wholesale"){
     busy=true;error="";render();
@@ -385,6 +761,13 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-invoice-select]')){selectedSale=event.target.value;render();return;}
+  if(event.target.matches('select[data-online-product]')){
+    const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');
+    if(p&&field)field.value=(p.price/100).toFixed(2);
+    return;
+  }
+  if(event.target.matches('select[data-report-select]')){reportId=event.target.value;reportSearch="";reportFrom="";reportTo="";render();return;}
   if(event.target.matches('select[data-return-sale]')){selectedSale=event.target.value;render();}
   if(event.target.matches('select[name="suiteShop"]')){
     busy=true;render();
@@ -398,11 +781,23 @@ app.addEventListener("submit",async event=>{
   if(!form)return;
   event.preventDefault();if(busy||!shop)return;
   if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
+  if(form.dataset.form==="reportFilter"){
+    const f=Object.fromEntries(new FormData(form).entries());
+    reportSearch=String(f.query||"").slice(0,160);
+    reportFrom=String(f.from||"");reportTo=String(f.to||"");
+    if(reportFrom && reportTo && reportFrom>reportTo){error="Report date range is invalid.";render();return;}
+    error="";render();return;
+  }
   busy=true;error="";flash="";render();
   try{await handleForm(form);}catch(e){error=e.message||String(e);}
   finally{busy=false;render();}
 });
 document.addEventListener("keydown",event=>{
-  if(opened&&event.key==="Escape"&&!busy){opened=false;render();}
+  if(opened&&!WORKSPACE_MODE&&event.key==="Escape"&&!busy){opened=false;render();}
 });
-render();
+if(WORKSPACE_MODE){
+  void openSuite();
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    navigator.serviceWorker.register("/sw.js").catch(()=>{});
+  }
+}else render();

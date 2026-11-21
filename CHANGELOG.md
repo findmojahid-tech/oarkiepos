@@ -1,27 +1,23 @@
-# Changelog
+# OarkieOS Changelog
 
-## v2.1.0-beta.1 — Business Suite (2026-11-22)
+## v3.0.0-beta.1 — Business Workspace (2026-11-22)
 
-- Integrated non-destructively with the existing offline POS checkout.
-- New business overview and low-stock / product-expiry alerts.
-- Cost, retail/wholesale pricing metadata and price-tier switch.
-- Supplier ledger, partial payments, purchase stock entries and purchase returns.
-- Customer profiles, manual due/collection ledger and manual cashbook.
-- Original-invoice-linked sales returns, partial refunds, restock or damaged stock handling.
-- Code 39 SVG barcode labels in an A4 print sheet.
-- Nine CSV report categories, estimated product margin and complete business JSON export.
-- Core shop revision protection; reload notice after every back-office mutation.
-- Existing backup restoration patched to preserve back-office records.
-- Node tests covering amount precision, stock changes, return limits, supplier credits, Code 39 patterns and legacy script parsing.
+- Replaced previously unchanged homepage with a full-screen business management workspace; retained the original POS at `/pos.html`.
+- Integrated navigation, responsive dashboard, real 14-day sales chart and recorded online/COD metrics.
+- Added offline staff attendance, payroll, account balances, and bank/MFS/cash transfers.
+- Added manual online order intake, stock reservation, fulfillment status, courier reference, RTO stock disposition and COD payout tracking.
+- Expanded reporting from 9 CSV exports to **74 actual-data report definitions** with search, date filtering where applicable, Excel-compatible CSV, print and PNG exports.
+- Added professional invoice preview with business branding, A4 print, invoice PNG download and native image sharing where supported.
+- Added customer due reminder message composer and opt-in gateway-ready CSV export (no automatic sending).
+- Added installable PWA manifest, static assets offline caching and POS deep links.
+- Preserved the original offline POS bundle and verified its embedded JS syntax.
 
-**Beta only:** no hardware print certification, cloud accounts, automatic bank settlement, SMS, employee payroll or e-commerce API connectivity.
+Validation: Node business regression tests, original POS syntax checks and Vercel static production builds. Full real-browser and physical-hardware E2E testing remains open.
 
-## v2.0 — Offline distribution (2026-11-21)
+## v2.1 beta
 
-- Responsive photo-catalog checkout and barcode/SKU search
-- Refined dashboard, analytics and saved receipt history
-- Studio / Ledger invoice styles with 58 mm, 80 mm and A4 layouts
-- Invoice preview with printer animation
-- Discounts, cash change, held sales, restaurant tables and kitchen tickets
+- Purchase and return workflow, supplier/customer ledgers, pricing, stock alerts, basic reports, Code 39 label print and complete backups.
 
-Originally reported tested in previous handoff: checkout and six invoice/PDF print layouts. Physical printer and actual scanner tests remain pending.
+## v2.0
+
+- Responsive photo catalog and barcode checkout, kitchen tickets, dashboard, analytics, held orders, invoices and print animations.
