@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
-  returnableQty, summarize, csv, recordPurchase, recordReturn
+  returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39
 } from "../business-core.mjs";
 
 function fixture() {
@@ -74,4 +74,30 @@ test("summary uses receipt values and separate adjustment ledgers",()=>{
   assert.equal(v.grossSales,100000);
   assert.equal(v.returns,2500);
   assert.equal(v.expenses,1500);
+});
+
+test("supplier purchase return reduces stock and supplier payable safely",()=>{
+  const x=fixture();
+  const original=recordPurchase(x.state,x.suite,{supplierId:x.supplierId,productId:x.productId,quantity:"4",unitCost:"20",paid:"25"});
+  const r=recordPurchaseReturn(x.state,x.suite,original.id,"2","damaged stock");
+  assert.equal(r.credit,4000);
+  assert.equal(x.state.products[0].stock,5000);
+  assert.equal(supplierDue(x.suite,x.supplierId),1500);
+  assert.throws(()=>recordPurchaseReturn(x.state,x.suite,original.id,"3","too many"));
+  assert.equal(x.state.products[0].stock,5000);
+});
+test("invoice return cannot refund more than proportional item amount",()=>{
+  const x=fixture();
+  assert.throws(()=>recordReturn(x.state,x.suite,x.sale,{productId:x.productId,quantity:1,refund:"999",restock:true}),/Refund exceeds/);
+  assert.equal(x.state.products[0].stock,3000);
+});
+test("Code39 patterns are nine elements with three wide and start stop",()=>{
+  for(const pattern of Object.values(CODE39)) {
+    assert.equal(pattern.length,9);
+    assert.equal(pattern.split("w").length-1,3);
+  }
+  const svg=code39Svg("sku-12");
+  assert.match(svg,/<svg/);
+  assert.match(svg,/rect/);
+  assert.throws(()=>code39Svg("বাংলা"));
 });
