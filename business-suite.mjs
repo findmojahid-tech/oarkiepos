@@ -571,6 +571,9 @@ app.addEventListener("click",async event=>{
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
   if(action==="sms-export"){downloadReminders();return;}
+  if(action==="report-csv"){reportToCsv();return;}
+  if(action==="report-print"){try{printReport();error="";}catch(e){error=e.message||String(e);render();}return;}
+  if(action==="report-png"){try{imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
   if(action.startsWith("sms-")){
     const person=suite().customers.find(x=>x.id===action.slice(4));
     if(!person||!person.phone||customerDue(suite(),person.id)<=0){error="No valid customer due and phone for this reminder.";render();return;}
@@ -585,6 +588,7 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-report-select]')){reportId=event.target.value;reportSearch="";reportFrom="";reportTo="";render();return;}
   if(event.target.matches('select[data-return-sale]')){selectedSale=event.target.value;render();}
   if(event.target.matches('select[name="suiteShop"]')){
     busy=true;render();
@@ -598,6 +602,13 @@ app.addEventListener("submit",async event=>{
   if(!form)return;
   event.preventDefault();if(busy||!shop)return;
   if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
+  if(form.dataset.form==="reportFilter"){
+    const f=Object.fromEntries(new FormData(form).entries());
+    reportSearch=String(f.query||"").slice(0,160);
+    reportFrom=String(f.from||"");reportTo=String(f.to||"");
+    if(reportFrom && reportTo && reportFrom>reportTo){error="Report date range is invalid.";render();return;}
+    error="";render();return;
+  }
   busy=true;error="";flash="";render();
   try{await handleForm(form);}catch(e){error=e.message||String(e);}
   finally{busy=false;render();}
