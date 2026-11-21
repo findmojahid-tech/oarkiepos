@@ -621,7 +621,11 @@ async function handleForm(form) {
   const f=Object.fromEntries(new FormData(form).entries());
   let stockTouched=false;
   await mutateShop(shop.shop.id,(st,s)=>{
-    if(type==="supplier") {
+    if(type==="invoiceSettings") {
+      const address=String(f.address||"").trim(),phone=String(f.phone||"").trim(),footer=String(f.footer||"").trim();
+      if(address.length>120||phone.length>40||footer.length>150)throw new Error("Invoice branding text is too long.");
+      s.businessSettings={...s.businessSettings,address,phone,footer};
+    } else if(type==="supplier") {
       const name=requireName(f.name,"Supplier name");
       if (s.suppliers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Supplier already exists.");
       s.suppliers.push({id:makeId(),name,phone:String(f.phone||"").slice(0,40)});
@@ -697,6 +701,27 @@ app.addEventListener("click",async event=>{
   if(action==="open"){await openSuite();return;}
   if(action==="go-pos"){window.location.assign("/pos.html");return;}
   if(action==="go-home"){window.location.assign("/");return;}
+  if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
+  if(action==="invoice-print"){
+    try{
+      const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+      if(!receipt)throw new Error("Select an invoice.");
+      const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+      printInvoice(shop.shop,receipt,suite().businessSettings,refund);
+      error="";
+    }catch(e){error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-png"){
+    try{await invoiceDownloadImage();error="";}
+    catch(e){error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-share"){
+    try{await invoiceNativeShare();error="";}
+    catch(e){if(e.name!=="AbortError"){error=e.message||String(e);render();}}
+    return;
+  }
   if(action==="close"){opened=false;error="";render();return;}
   if(action==="reload"){window.location.reload();return;}
   if(action==="refresh"){await refresh();return;}
@@ -719,6 +744,7 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-invoice-select]')){selectedSale=event.target.value;render();return;}
   if(event.target.matches('select[data-online-product]')){
     const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');
     if(p&&field)field.value=(p.price/100).toFixed(2);
