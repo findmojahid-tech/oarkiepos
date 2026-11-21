@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
-  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement, ensureSuite
+  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement
 } from "../business-core.mjs";
 
 function fixture() {
