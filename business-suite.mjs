@@ -55,15 +55,16 @@ const warnReload = () => {
 async function load(initial=false, requestedId=null) {
   shops = await listShops();
   const id = requestedId || readActiveId() || shop?.shop?.id;
+  const previousId = shop?.shop?.id;
   const selected = shops.find(s=>s.id===id) || shops[0];
   shop = selected ? await readShop(selected.id) : null;
   sales = selected ? await readSales(selected.id) : [];
   if (initial) { needReload=false; error=""; flash=""; }
-  if (selected && !selectedSale) selectedSale=sales[0]?.id || "";
+  if (selected && (!selectedSale || previousId !== selected.id)) selectedSale=sales[0]?.id || "";
 }
 function overview() {
   const s=suite(), m=summarize(shop,sales);
-  const cards=[["Today's sales",m.todaySales],["Recorded sales",m.grossSales],["Recorded refunds",m.returns],["Supplier outstanding",m.supplierDueTotal],["Customer dues (manual)",m.customerDueTotal],["Recorded expenses",m.expenses]];
+  const cards=[["Today's sales",m.todaySales],["Recorded sales",m.grossSales],["Recorded refunds",m.returns],["Supplier net balance",m.supplierDueTotal],["Customer dues (manual)",m.customerDueTotal],["Recorded expenses",m.expenses]];
   const alerts=shop.products.filter(p=>p.stock!==null && p.stock <= (s.catalog[p.id]?.lowStock||0) && s.catalog[p.id]?.lowStock>0);
   const expired=shop.products.filter(p=>s.catalog[p.id]?.expiry && s.catalog[p.id].expiry < bdDate(Date.now()));
   return '<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+
@@ -129,7 +130,7 @@ function suppliers() {
     select("Payment channel","method",[["Cash","Cash"],["bKash","bKash"],["Nagad","Nagad"],["Bank","Bank"],["Card","Card"]])+
     submit("Record supplier payment")+'</form>';
   return '<div class="two">'+box("New supplier",add)+box("Pay supplier",pay)+'</div>'+
-    box("Supplier ledger balances",list)+
+    box("Supplier ledger balances",list,"Negative balances represent supplier credit owed back to this business.")+
     box("Recent settlements",rows(["Date","Supplier","Method","Amount"],s.supplierPayments.slice(0,30).map(x=>[safe(date(x.at)),safe(s.suppliers.find(p=>p.id===x.supplierId)?.name||"—"),safe(x.method),amountText(x.amount)])));
 }
 function customers() {
