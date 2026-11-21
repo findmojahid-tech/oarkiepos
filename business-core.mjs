@@ -19,6 +19,11 @@ export const blankSuite = () => ({
   customerLedger: [],
   cashbook: [],
   returns: [],
+  staff: [],
+  attendance: [],
+  payroll: [],
+  transfers: [],
+  accountOpening: {},
   pricingMode: "retail"
 });
 export function ensureSuite(source) {
@@ -26,7 +31,7 @@ export function ensureSuite(source) {
   const empty = blankSuite();
   for (const key of Object.keys(empty)) {
     if (Array.isArray(empty[key])) empty[key] = Array.isArray(a[key]) ? a[key] : [];
-    else if (key === "catalog") empty.catalog = a.catalog && typeof a.catalog === "object" && !Array.isArray(a.catalog) ? a.catalog : {};
+    else if (key === "catalog" || key === "accountOpening") empty[key] = a[key] && typeof a[key] === "object" && !Array.isArray(a[key]) ? a[key] : {};
     else if (key === "pricingMode") empty.pricingMode = a.pricingMode === "wholesale" ? "wholesale" : "retail";
   }
   return empty;
@@ -262,4 +267,77 @@ export function code39Svg(input) {
    x+=1;
  }
  return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Code 39 barcode" viewBox="0 0 '+(x+12)+' 42" preserveAspectRatio="none">'+bars+'</svg>';
+}
+
+
+/* Management records — local device only; not an authentication or permission system. */
+export const ACCOUNTS = Object.freeze(["Cash", "Bank", "bKash", "Nagad", "Card"]);
+export function toMonth(value) {
+  const s=String(value||"");
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) throw new Error("Month must be YYYY-MM.");
+  return s;
+}
+export function toDay(value) {
+  const s=String(value||"");
+  if(!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s)) throw new Error("Date must be YYYY-MM-DD.");
+  if(new Date(s+"T00:00:00Z").toISOString().slice(0,10)!==s)throw new Error("Invalid calendar date.");
+  return s;
+}
+export function recordStaff(suite,details) {
+  const name=requireName(details.name,"Employee name");
+  const role=requireName(details.role||"Staff","Role");
+  const salary=cents(details.salary||0);
+  const employee={id:makeId(),name,role,salary,phone:String(details.phone||"").slice(0,40),active:true,at:Date.now()};
+  suite.staff.push(employee);
+  return employee;
+}
+export function checkStaffIn(suite,staffId,date,time=Date.now()) {
+  if(!suite.staff.some(x=>x.id===staffId&&x.active))throw new Error("Select an active employee.");
+  toDay(date);
+  if(suite.attendance.some(x=>x.staffId===staffId&&x.date===date))throw new Error("Attendance has already been started for this date.");
+  const entry={id:makeId(),staffId,date,checkIn:time,checkOut:null};
+  suite.attendance.unshift(entry);
+  return entry;
+}
+export function checkStaffOut(suite,staffId,date,time=Date.now()){
+  const entry=suite.attendance.find(x=>x.staffId===staffId&&x.date===date);
+  if(!entry||entry.checkOut!==null)throw new Error("No open attendance for this employee and date.");
+  if(time < entry.checkIn)throw new Error("Check-out cannot be earlier than check-in.");
+  entry.checkOut=time;
+  return entry;
+}
+export function recordPayroll(suite,details) {
+  const staff=suite.staff.find(x=>x.id===details.staffId&&x.active);
+  if(!staff)throw new Error("Select an active employee.");
+  const month=toMonth(details.month);
+  if(suite.payroll.some(x=>x.staffId===staff.id&&x.month===month))throw new Error("Payroll for this employee and month already exists.");
+  const bonus=cents(details.bonus||0), deduction=cents(details.deduction||0), paid=cents(details.paid||0);
+  const payable=staff.salary+bonus-deduction;
+  if(payable<0)throw new Error("Deduction exceeds salary and bonus.");
+  if(paid>payable)throw new Error("Paid amount cannot exceed payroll payable.");
+  const account=String(details.account||"Cash");
+  if(!ACCOUNTS.includes(account))throw new Error("Invalid payroll payment account.");
+  const item={id:makeId(),staffId:staff.id,month,base:staff.salary,bonus,deduction,payable,paid,account,at:Date.now()};
+  suite.payroll.unshift(item);
+  if(paid) suite.cashbook.unshift({id:makeId(),at:item.at,kind:"expense",account,category:"Payroll",amount:paid,note:staff.name+" · "+month,sourceId:item.id});
+  return item;
+}
+export function recordTransfer(suite,details) {
+ const amount=requirePositiveAmount(details.amount);
+ const from=String(details.from),to=String(details.to);
+ if(!ACCOUNTS.includes(from)||!ACCOUNTS.includes(to)||from===to)throw new Error("Select two different valid accounts.");
+ const entry={id:makeId(),at:Date.now(),from,to,amount,note:String(details.note||"").slice(0,160)};
+ suite.transfers.unshift(entry);
+ return entry;
+}
+export function accountMovement(suite,sales,account){
+  if(!ACCOUNTS.includes(account))throw new Error("Invalid account.");
+  const norm=s=>String(s||"").trim().toLowerCase();
+  const sold=sales.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum+x.total,0);
+  const other=suite.cashbook.filter(x=>norm(x.account)===norm(account)).reduce((sum,x)=>sum+(x.kind==="income"?x.amount:-x.amount),0);
+  const supplier=suite.supplierPayments.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum-x.amount,0);
+  const collections=suite.customerLedger.filter(x=>x.kind==="collection"&&norm(x.account||"Cash")===norm(account)).reduce((sum,x)=>sum+x.amount,0);
+  const transfers=suite.transfers.reduce((sum,x)=>sum+(x.to===account?x.amount:0)-(x.from===account?x.amount:0),0);
+  const opening=Number(suite.accountOpening?.[account]||0);
+  return {opening,sold,other,supplier,collections,transfers,recorded:opening+sold+other+supplier+collections+transfers};
 }
