@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 const publicDir = path.resolve("public");
 fs.mkdirSync(publicDir, {recursive:true});
-for (const name of ["index.html", "business-core.mjs", "business-suite.mjs", "business-suite.css", "Posora-POS.html"]) {
+for (const name of ["index.html", "pos.html", "business-core.mjs", "business-suite.mjs", "business-suite.css", "Posora-POS.html", "sw.js", "manifest.webmanifest", "icon.svg"]) {
   if(!fs.existsSync(name)) throw new Error("Missing deployment asset: "+name);
   fs.copyFileSync(name,path.join(publicDir,name));
 }
