@@ -26,6 +26,7 @@ export const blankSuite = () => ({
   onlineOrders: [],
   codSettlements: [],
   accountOpening: {},
+  businessSettings: {},
   pricingMode: "retail"
 });
 export function ensureSuite(source) {
@@ -33,7 +34,7 @@ export function ensureSuite(source) {
   const empty = blankSuite();
   for (const key of Object.keys(empty)) {
     if (Array.isArray(empty[key])) empty[key] = Array.isArray(a[key]) ? a[key] : [];
-    else if (key === "catalog" || key === "accountOpening") empty[key] = a[key] && typeof a[key] === "object" && !Array.isArray(a[key]) ? a[key] : {};
+    else if (key === "catalog" || key === "accountOpening" || key === "businessSettings") empty[key] = a[key] && typeof a[key] === "object" && !Array.isArray(a[key]) ? a[key] : {};
     else if (key === "pricingMode") empty.pricingMode = a.pricingMode === "wholesale" ? "wholesale" : "retail";
   }
   return empty;
