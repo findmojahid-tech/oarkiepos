@@ -198,7 +198,7 @@ export function recordPurchase(state, suite, details) {
   p.stock = (p.stock || 0) + qty;
   const m = suite.catalog[p.id] || {};
   suite.catalog[p.id] = {...m, cost};
-  const entry = {id: makeId(), at: Date.now(), supplierId: supplier.id, productId: p.id, productName: p.name, qty, cost, total, paid, note: String(details.note || "").slice(0, 240)};
+  const entry = {id: makeId(), at: Date.now(), supplierId: supplier.id, productId: p.id, productName: p.name, qty, cost, total, paid, method: String(details.method || "Cash"), note: String(details.note || "").slice(0, 240)};
   suite.purchases.unshift(entry);
   return entry;
 }
@@ -220,7 +220,7 @@ export function recordReturn(state, suite, sale, details) {
       p.stock += qty;
     }
   }
-  const entry = {id: makeId(), at: Date.now(), saleId: sale.id, saleSerial: sale.serial, productId: line.id, productName: line.name, qty, refund, restock: Boolean(details.restock), reason: String(details.reason || "").slice(0, 120)};
+  const entry = {id: makeId(), at: Date.now(), saleId: sale.id, saleSerial: sale.serial, productId: line.id, productName: line.name, qty, refund, refundAccount: String(details.refundAccount || "Cash"), restock: Boolean(details.restock), reason: String(details.reason || "").slice(0, 120)};
   suite.returns.unshift(entry);
   return entry;
 }
@@ -335,9 +335,11 @@ export function accountMovement(suite,sales,account){
   const norm=s=>String(s||"").trim().toLowerCase();
   const sold=sales.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum+x.total,0);
   const other=suite.cashbook.filter(x=>norm(x.account)===norm(account)).reduce((sum,x)=>sum+(x.kind==="income"?x.amount:-x.amount),0);
-  const supplier=suite.supplierPayments.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum-x.amount,0);
+  const supplier=suite.supplierPayments.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum-x.amount,0)
+    - suite.purchases.filter(x=>norm(x.method||"Cash")===norm(account)).reduce((sum,x)=>sum-x.paid,0);
   const collections=suite.customerLedger.filter(x=>x.kind==="collection"&&norm(x.account||"Cash")===norm(account)).reduce((sum,x)=>sum+x.amount,0);
+  const refunds=suite.returns.filter(x=>norm(x.refundAccount||"Cash")===norm(account)).reduce((sum,x)=>sum-x.refund,0);
   const transfers=suite.transfers.reduce((sum,x)=>sum+(x.to===account?x.amount:0)-(x.from===account?x.amount:0),0);
   const opening=Number(suite.accountOpening?.[account]||0);
-  return {opening,sold,other,supplier,collections,transfers,recorded:opening+sold+other+supplier+collections+transfers};
+  return {opening,sold,other,supplier,collections,refunds,transfers,recorded:opening+sold+other+supplier+collections+refunds+transfers};
 }
