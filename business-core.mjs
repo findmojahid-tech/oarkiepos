@@ -354,7 +354,7 @@ export function accountMovement(suite,sales,account){
  * Reserved stock is debited at order creation and restored exactly once if cancelled.
  */
 export const ONLINE_CHANNELS = Object.freeze(["Facebook","WhatsApp","Website","Instagram","Phone","Other"]);
-export const ONLINE_STATUS = Object.freeze(["New","Confirmed","Packed","Shipped","Delivered","Cancelled"]);
+export const ONLINE_STATUS = Object.freeze(["New","Confirmed","Packed","Shipped","Delivered","Cancelled","RTO"]);
 export const COURIERS = Object.freeze(["Not assigned","Steadfast","Pathao","REDX","Other"]);
 export function createOnlineOrder(state,suite,d) {
  const product=requireProduct(state,d.productId);
@@ -388,15 +388,16 @@ export function updateOnlineOrder(state,suite,orderId,next,courier="Not assigned
  if(!order)throw new Error("Order not found.");
  const allowed={
   New:["Confirmed","Cancelled"],Confirmed:["Packed","Cancelled"],Packed:["Shipped","Cancelled"],
-  Shipped:["Delivered"],Delivered:[],Cancelled:[]
+  Shipped:["Delivered","RTO"],Delivered:[],Cancelled:[],RTO:[]
  };
  if(!allowed[order.status]?.includes(next))throw new Error("Invalid order transition. Follow the fulfillment sequence.");
+ if((next==="Cancelled"||next==="RTO") && order.paid>0)throw new Error("Refund prepaid funds before cancelling or returning this order.");
  if(next==="Shipped"){
    if(!COURIERS.includes(courier)||courier==="Not assigned")throw new Error("Select a courier.");
    if(!String(tracking||"").trim())throw new Error("Enter tracking reference for shipped parcels.");
    order.courier=courier;order.tracking=String(tracking).trim().slice(0,120);
  }
- if(next==="Cancelled"&&order.stockReserved){
+ if((next==="Cancelled"||next==="RTO")&&order.stockReserved){
    const product=state.products.find(x=>x.id===order.productId);
    if(product&&product.stock!==null){
      if(product.stock+order.qty>999999999)throw new Error("Stock capacity exceeded. Investigate manually.");
@@ -423,6 +424,6 @@ export function recordCodSettlement(suite,orderId,details){
 }
 export function remainingCod(suite,orderId){
  const order=suite.onlineOrders.find(o=>o.id===orderId);
- if(!order||order.payment!=="COD")return 0;
+ if(!order||order.payment!=="COD"||order.status==="Cancelled"||order.status==="RTO")return 0;
  return Math.max(0,order.total-suite.codSettlements.filter(x=>x.orderId===order.id).reduce((sum,x)=>sum+x.gross,0));
 }
