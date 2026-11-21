@@ -4,6 +4,7 @@ import {
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth
 } from "./business-core.mjs";
+import { REPORTS, getReport } from "./business-reports.mjs";
 
 const TABS = [
   ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],
@@ -43,6 +44,7 @@ const app = document.createElement("div");
 shadow.append(app);
 let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
+let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
 const bdDate = ts => new Date(ts).toLocaleDateString("en-CA",{timeZone:"Asia/Dhaka"});
@@ -311,24 +313,102 @@ function printLabels(form){
   popup.setTimeout(()=>{try{popup.print();}catch{}},500);
 }
 
-function reports() {
-  const s=suite();
-  const costOfGoods = sales.reduce((sum, sale) => sum + sale.lines.reduce((t,l) => t + Math.round((s.catalog[l.id]?.cost||0)*l.qty/1000),0),0);
-  const returnedCost = s.returns.filter(x=>x.restock).reduce((sum,x)=>sum+Math.round((s.catalog[x.productId]?.cost||0)*x.qty/1000),0);
-  const summary=summarize(shop,sales), net=summary.grossSales-summary.returns;
-  const grossMargin=net-costOfGoods+returnedCost;
-  const afterExpenses=grossMargin-summary.expenses;
-  const blocks=[["Gross POS sales",summary.grossSales],["Returns / refunds",-summary.returns],["Net sales",net],["Estimated cost of goods",-costOfGoods+returnedCost],["Estimated gross margin",grossMargin],["After recorded expenses",afterExpenses]];
-  return '<div class="metrics">'+blocks.map(([label,v])=>'<div class="metric"><span>'+safe(label)+'</span><strong>'+amountText(v)+'</strong></div>').join("")+'</div>'+
-    box("Download CSV reports",'<div class="report-actions">'+
-      [["sales","Sales"],["inventory","Inventory"],["purchases","Purchases"],["suppliers","Supplier balances"],["customers","Customer dues"],["cashbook","Income & expenses"],["returns","Returns"],["purchaseReturns","Purchase returns"],["profit","Product profit estimate"]]
-        .map(([id,label])=>button(label+" ↓","export-"+id)).join("")+'</div>',
-      "Exports open in Excel or Sheets. CSV includes all records in the selected business.")+
-    box("Full business backup",'<div class="report-actions">'+button("Download complete business JSON","backup","primary")+'</div>'+
-      foot("Includes the current POS catalog, receipts, back-office transactions and pricing metadata. Store it outside this browser."),
-      "Existing Posora restore can import this format after the back-office preservation patch.")+
-    foot("Profit is an estimate based on current product costs, not historical cost batches. Expenses are manual entries. Do not use as tax-certified accounting.");
+
+function currentReport(){
+ const report=getReport(reportId,{shop,sales,backOffice:shop.backOffice});
+ let indices=report.rows.map((r,i)=>i);
+ if(reportSearch.trim()){
+  const query=reportSearch.trim().toLowerCase();
+  indices=indices.filter(i=>report.rows[i].some(cell=>String(cell||"").toLowerCase().includes(query)));
+ }
+ const dateCol=report.columns.findIndex(c=>/^(Date|Day|Month|Year|Week starting)$/i.test(c));
+ if(dateCol>=0 && (reportFrom||reportTo)){
+  indices=indices.filter(i=>{
+    const raw=String(report.rows[i][dateCol]||"");
+    const key=raw.length===4?raw+"-01-01":raw.length===7?raw+"-01":raw;
+    return (!reportFrom||key>=reportFrom)&&(!reportTo||key<=reportTo);
+  });
+ }
+ return {...report, rows: indices.map(i=>report.rows[i])};
 }
+function reports(){
+ const report=currentReport();
+ const categories=[...new Set(REPORTS.map(x=>x.section))];
+ const metrics='<div class="reports-summary"><div><span class="reports-number">'+REPORTS.length+'</span><span>data-backed report types</span></div><div><span class="reports-number">'+report.rows.length+'</span><span>matching records</span></div><div><span class="reports-number">'+categories.length+'</span><span>business categories</span></div></div>';
+ const choice=select("Select report","reportId",REPORTS.map(x=>[x.id,x.section+" · "+x.name]),reportId,'data-report-select="1"');
+ const filter='<form class="filter-form" data-form="reportFilter">'+
+   field("Search rows","query","search",reportSearch,'placeholder="Search values"')+
+   field("From","from","date",reportFrom)+field("To","to","date",reportTo)+submit("Apply filters")+
+   '</form>';
+ const th='<tr>'+report.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr>';
+ const body=report.rows.slice(0,150).map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join("")+'</tr>').join("");
+ const preview='<div class="table-wrap"><table class="report-preview"><thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
+ const nav='<div class="report-actions">'+button("Export Excel-compatible CSV","report-csv","primary")+
+   button("Print report","report-print","secondary")+button("Download report image","report-png","secondary")+'</div>';
+ return metrics+box("Business report explorer",choice+filter+
+   '<div class="report-heading"><div><strong>'+safe(report.name)+'</strong><small>'+safe(report.section)+' · '+num(report.rows.length)+' matching rows</small></div>'+nav+'</div>'+
+   (report.rows.length?preview:'<p class="empty">No transactions match this report and filters.</p>')+
+   (report.rows.length>150?foot("Showing first 150 rows. CSV export includes all matching rows."):""),
+   "Every report is calculated from the current business's actual recorded data. Select a report and choose export or print.")+
+   box("Full business backup",'<div class="report-actions">'+button("Download complete business JSON","backup","primary")+'</div>'+
+   foot("Includes original POS catalog/receipts plus back-office transactions and pricing metadata. Keep it outside this browser."))+
+   foot("Profit uses current cost estimates, not historical FIFO/batch costs. Unrecorded transactions cannot appear in reports.");
+}
+function reportFilename(suffix){
+ return "oarkieos-"+reportId+"-"+bdDate(Date.now())+suffix;
+}
+function reportToCsv(){
+ const r=currentReport(),content=csv([r.columns,...r.rows]);
+ download(reportFilename(".csv"),new Blob([content],{type:"text/csv;charset=utf-8"}));
+ flash="Report exported as Excel-compatible CSV (all matching rows).";render();
+}
+function printReport(){
+ const r=currentReport(),popup=window.open("","_blank");
+ if(!popup)throw new Error("Allow pop-ups to print your report.");
+ const rows=r.rows.slice(0,500);
+ const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#1d231c}h1{font-size:23px;margin:0 0 4px}p{color:#697669;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#e8f3e4;font-weight:700}th,td{padding:7px 8px;border:1px solid #d7e3d3;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
+ const table='<table><thead><tr>'+r.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr></thead><tbody>'+
+   rows.map(row=>'<tr>'+row.map(cell=>'<td>'+safe(cell)+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+ popup.document.open();
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+(r.rows.length>500?' · first 500 printed':'')+'</p>'+table+'</body></html>');
+ popup.document.close();popup.focus();
+ popup.setTimeout(()=>{try{popup.print()}catch{}},450);
+}
+function imageReport(){
+ const r=currentReport(),rows=r.rows.slice(0,50);
+ const width=1440,pad=40,cols=r.columns.length,colWidth=(width-pad*2)/Math.max(1,cols),rh=34;
+ const height=145+(rows.length+1)*rh+34;
+ const canvas=document.createElement("canvas");
+ canvas.width=width;canvas.height=Math.max(260,height);
+ const ctx=canvas.getContext("2d");
+ if(!ctx)throw new Error("This device does not support canvas image export.");
+ ctx.fillStyle="#fff";ctx.fillRect(0,0,width,canvas.height);
+ ctx.fillStyle="#1e3121";ctx.font="bold 28px system-ui";ctx.fillText("OarkieOS",pad,48);
+ ctx.fillStyle="#60725f";ctx.font="15px system-ui";ctx.fillText(r.name+" · "+shop.shop.name,pad,77);
+ ctx.fillStyle="#89958a";ctx.font="12px system-ui";ctx.fillText(bdDate(Date.now())+" · first "+rows.length+" / "+r.rows.length+" matching rows",pad,101);
+ const y0=121;ctx.fillStyle="#e9f3e6";ctx.fillRect(pad,y0,width-pad*2,rh);
+ function write(row,y,bold){
+   ctx.font=(bold?"bold ":"")+"12px system-ui";
+   for(let i=0;i<r.columns.length;i++){
+     const x=pad+i*colWidth+8;
+     let value=String(row[i]??"");
+     while(value.length>3&&ctx.measureText(value).width>colWidth-18)value=value.slice(0,-2)+"…";
+     ctx.fillStyle=bold?"#324b30":"#354437";
+     ctx.fillText(value,x,y+23);
+   }
+ }
+ write(r.columns,y0,true);
+ rows.forEach((row,i)=>{
+   const y=y0+(i+1)*rh;
+   if(i%2){ctx.fillStyle="#f7faf6";ctx.fillRect(pad,y,width-pad*2,rh);}
+   write(row,y,false);
+ });
+ canvas.toBlob(blob=>{
+   if(blob)download(reportFilename(".png"),blob);
+   else {error="PNG export failed; try CSV instead.";render();}
+ },"image/png");
+}
+
 function content() {
   if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
   const body=tab==="overview"?overview():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
