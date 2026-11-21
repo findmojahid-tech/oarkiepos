@@ -261,7 +261,7 @@ function content() {
     '<footer class="suite-footer">OarkieOS · Business Suite beta · Local data only · No cloud synchronization</footer></main></div>';
 }
 function render() {
-  app.innerHTML=(WORKSPACE_MODE?"":'<div class="launcher">'+button("↗ Business Suite","open","launcher-button")+'</div>')+
+  app.innerHTML=(WORKSPACE_MODE?"":'<div class="launcher">'+button("↗ Workspace","go-home","launcher-button")+'</div>')+
     (opened?'<div class="overlay" role="presentation"><section role="dialog" aria-modal="true" aria-label="OarkieOS Business Suite" class="suite '+(busy?"is-busy":"")+'">'+
       head()+content()+'</section></div>':"");
 }
@@ -390,6 +390,7 @@ app.addEventListener("click",async event=>{
   if(!action||busy)return;
   if(action==="open"){await openSuite();return;}
   if(action==="go-pos"){window.location.assign("/pos.html");return;}
+  if(action==="go-home"){window.location.assign("/");return;}
   if(action==="close"){opened=false;error="";render();return;}
   if(action==="reload"){window.location.reload();return;}
   if(action==="refresh"){await refresh();return;}
