@@ -1,0 +1,13 @@
+.DS_Store
+Thumbs.db
+node_modules/
+coverage/
+.env
+.env.local
+.env.*.local
+backups/
+private-data/
+customer-data/
+*.business-backup.json
+*posora-backup*.json
+*.log
