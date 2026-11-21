@@ -215,11 +215,13 @@ function onlineOrders(){
   select("Received into","account",ACCOUNTS.map(a=>[a,a]),"bKash")+
   field("Remarks / order reference","remarks","text","",'maxlength="240"')+
   submit("Create order & reserve stock")+'</form>';
- const stage= !s.onlineOrders.length?foot("Add an online order first."):'<form data-form="onlineStatus" class="form-grid">'+
-  select("Order","orderId",s.onlineOrders.filter(x=>!["Delivered","Cancelled","RTO"].includes(x.status)).map(x=>[x.id,x.customer+" · "+x.productName+" · "+x.status]))+
+ const activeOrders=s.onlineOrders.filter(x=>!["Delivered","Cancelled","RTO"].includes(x.status));
+ const stage= !activeOrders.length?foot("No active orders need fulfillment."):'<form data-form="onlineStatus" class="form-grid">'+
+  select("Order","orderId",activeOrders.map(x=>[x.id,x.customer+" · "+x.productName+" · "+x.status]))+
   select("Move to status","status",ONLINE_STATUS.filter(x=>x!=="New").map(x=>[x,x]))+
   select("Courier for Shipped status","courier",COURIERS.map(x=>[x,x]))+
   field("Courier tracking reference","tracking","text","",'maxlength="120"')+
+  select("RTO item condition","restock",[["yes","Resellable: restock"],["no","Damaged: do not restock"]])+
   submit("Update order status")+'</form>';
  const settlement= !eligible.length?foot("No delivered COD orders are awaiting settlement."):'<form data-form="codSettlement" class="form-grid">'+
   select("Delivered COD order","orderId",eligible.map(x=>[x.id,x.customer+" · "+amountText(remainingCod(s,x.id))+" remaining"]))+
@@ -560,6 +562,12 @@ async function handleForm(form) {
       const name=requireName(f.name,"Customer name");
       if(s.customers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Customer already exists.");
       s.customers.push({id:makeId(),name,phone:String(f.phone||"").slice(0,40)});
+    } else if(type==="onlineNew") {
+      createOnlineOrder(st,s,f); stockTouched=true;
+    } else if(type==="onlineStatus") {
+      updateOnlineOrder(st,s,f.orderId,f.status,f.courier,f.tracking,f.restock==="yes");stockTouched=true;
+    } else if(type==="codSettlement") {
+      recordCodSettlement(s,f.orderId,f);
     } else if(type==="supplierPay") {
       const supplier=s.suppliers.find(x=>x.id===f.supplierId);
       if(!supplier) throw new Error("Supplier missing.");
@@ -644,6 +652,11 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-online-product]')){
+    const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');
+    if(p&&field)field.value=(p.price/100).toFixed(2);
+    return;
+  }
   if(event.target.matches('select[data-report-select]')){reportId=event.target.value;reportSearch="";reportFrom="";reportTo="";render();return;}
   if(event.target.matches('select[data-return-sale]')){selectedSale=event.target.value;render();}
   if(event.target.matches('select[name="suiteShop"]')){
