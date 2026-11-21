@@ -1,6 +1,6 @@
 /* Versioned static asset cache. IndexedDB business data is not cached or modified. */
-const VERSION = "oarkieos-v3-static-1";
-const PRECACHE = ["/", "/index.html", "/pos.html", "/Posora-POS.html", "/business-core.mjs", "/business-suite.mjs", "/business-suite.css", "/icon.svg", "/manifest.webmanifest"];
+const VERSION = "oarkieos-v3-static-2";
+const PRECACHE = ["/", "/index.html", "/pos.html", "/Posora-POS.html", "/business-core.mjs", "/business-reports.mjs", "/business-suite.mjs", "/pos-nav.mjs", "/business-suite.css", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(PRECACHE)));
   self.skipWaiting();
