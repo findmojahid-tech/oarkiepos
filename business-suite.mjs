@@ -8,6 +8,7 @@ import {
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
+import {INVOICE_TYPES, renderInvoiceTemplate} from "./invoice-templates.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
 const TABS = [
@@ -47,11 +48,13 @@ const css = document.createElement("link");
 css.rel = "stylesheet";
 css.href = "/business-suite.css";
 shadow.append(css);
+const invoiceCss=document.createElement("link");invoiceCss.rel="stylesheet";invoiceCss.href="/invoice-print.css";shadow.append(invoiceCss);
 const app = document.createElement("div");
 shadow.append(app);
 let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
+let invoiceTemplate="invoice",invoicePopup=false,invoicePrinting=false;
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
 const bdDate = ts => new Date(ts).toLocaleDateString("en-CA",{timeZone:"Asia/Dhaka"});
@@ -240,46 +243,87 @@ function cashbook() {
 
 
 
+function activeInvoice(){
+ const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ if(!receipt)throw new Error("Choose a saved invoice first.");
+ const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+ return {receipt,refund,settings:suite().businessSettings||{}};
+}
+function invoiceMarkupSelected(){
+ const {receipt,settings,refund}=activeInvoice();
+ return renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+}
+function invoiceStudioModal(){
+ if(!invoicePopup)return "";
+ return '<div class="invoice-modal-scrim"><section role="dialog" aria-modal="true" aria-label="Invoice and print preview" class="invoice-print-modal">'+
+  '<div class="invoice-modal-header"><div><strong>Invoice & Print</strong><span>Preview before printing · Black & white</span></div>'+
+  button("Close preview","invoice-preview-close","quiet")+'</div>'+
+  '<div class="invoice-modal-controls">'+select("Document template","popupInvoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
+  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+'</div>'+
+  '<div class="printer-animation '+(invoicePrinting?"printing":"")+'" aria-label="Illustrated printer showing a receipt emerging">'+
+  '<div class="printer-body"><span class="printer-light"></span><span class="printer-slot"></span></div><div class="printer-paper"><span>OARKIEOS</span><i></i><i></i><i></i><i></i></div>'+
+  '<p>Animated preview only — printing is handled by your browser and printer.</p></div>'+
+  '<div class="invoice-modal-document">'+invoiceMarkupSelected()+'</div></section></div>';
+}
 function invoiceCenter(){
- const s=suite();
- const config=s.businessSettings||{};
- const sale=sales.find(x=>x.id===selectedSale)||sales[0];
- const setup='<form data-form="invoiceSettings" class="form-grid">'+
-  field("Business contact","phone","text",config.phone||"",'maxlength="40"')+
-  field("Business address","address","text",config.address||"",'maxlength="120"')+
-  field("Receipt footer","footer","text",config.footer||"",'maxlength="150"')+
+ const settings=suite().businessSettings||{}, receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ const setup='<form data-form="invoiceSettings" class="form-grid invoice-branding">'+
+  field("Business contact","phone","text",settings.phone||"",'maxlength="40"')+
+  field("Business address","address","text",settings.address||"",'maxlength="160"')+
+  field("Branch name","branch","text",settings.branch||"",'maxlength="90"')+
+  field("Invoice prefix","prefix","text",settings.prefix||"INV",'maxlength="8" pattern="[A-Za-z0-9-]+"')+
+  field("Prepared by","author","text",settings.author||"Cashier",'maxlength="80"')+
+  field("Authorized signature","authorized","text",settings.authorized||"Authorized",'maxlength="80"')+
+  field("Receipt footer","footer","text",settings.footer||"Thank you for shopping.",'maxlength="180"')+
+  field("Default remarks","notes","text",settings.notes||"",'maxlength="240"')+
+  '<label class="field invoice-logo-field"><span>Upload business logo (PNG/JPG/WebP, max 180 KB)</span><input type="file" accept="image/png,image/jpeg,image/webp" data-invoice-logo="1"></label>'+
   submit("Save invoice branding")+'</form>';
- if(!sale)return box("Invoice Studio",foot("Complete a sale at the POS Counter first. Invoices will appear automatically."))+
-  box("Invoice branding",setup);
- const refund=s.returns.filter(x=>x.saleId===sale.id).reduce((sum,x)=>sum+x.refund,0);
- const picker=select("Select saved receipt","invoiceId",sales.slice(0,300).map(x=>[x.id,"PS-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),sale.id,'data-invoice-select="1"');
- return box("Premium invoice actions",picker+
-   '<div class="invoice-toolbar">'+button("Print A4","invoice-print","primary")+
-   button("Download PNG","invoice-png","secondary")+
-   button("Share image","invoice-share","secondary")+
-   button("Original 58/80mm templates","invoice-legacy","secondary")+'</div>'+
-   foot("Printing uses your browser's print dialog. PNG is a high-resolution rendered image. Share uses your device's native Share feature when supported."))+
-   '<div class="invoice-stage">'+invoiceMarkup(shop.shop,sale,config,refund)+'</div>'+
-   box("Business invoice branding",setup,
-   "Business name comes from the original POS. Contact/address/footer are saved for this business and included in its backup.");
+ const picker=receipt?select("Select original POS sale","invoiceId",sales.slice(0,300).map(x=>[x.id,"INV-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),receipt.id,'data-invoice-select="1"'):"";
+ const toolbar=receipt?'<div class="invoice-toolbar">'+
+  select("Template / paper size","invoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
+  button("Preview & print","invoice-preview","primary")+button("Print now","invoice-print","secondary")+
+  button("Download image","invoice-png","secondary")+
+  button("Share image","invoice-share","secondary")+
+  button("Original Studio / Ledger receipts","invoice-legacy","secondary")+
+  '</div>':foot("Complete a sale at the POS counter first; its saved receipts will appear here.");
+ return box("Invoice & delivery documents",picker+toolbar+
+  foot("A4 Invoice, A4 Delivery Challan and 58/80mm receipts. Print sizes use actual millimeters. No colored accent is used."),
+  "Reference-based invoice structure. All totals come from the original sale, without inventing VAT or due amounts.")+
+  (receipt?'<div class="invoice-reference-stage"><div class="invoice-reference-paper">'+invoiceMarkupSelected()+'</div></div>':"")+
+  box("Business identity & branding",setup,"Changes are saved separately for this business. Print your own name, logo, branch, prepared-by and footer.")+
+  invoiceStudioModal();
 }
 async function invoiceImageBlob(){
- const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
- if(!receipt)throw new Error("No saved receipt is selected.");
- const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
- return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund)};
+ const {receipt,refund,settings}=activeInvoice();
+ // The existing accessible PNG renderer is a safe fallback for browser image
+ // export. The precisely dimensioned reference layouts are printed from HTML.
+ return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,settings,refund)};
 }
 async function invoiceDownloadImage(){
  const {receipt,blob}=await invoiceImageBlob();
  download("oarkieos-invoice-"+String(receipt.serial).padStart(5,"0")+".png",blob);
- flash="Invoice image downloaded.";render();
+ flash="Invoice image downloaded. For exact paper-layout output, use Print → Save as PDF.";
+ render();
 }
 async function invoiceNativeShare(){
  const {receipt,blob}=await invoiceImageBlob();
- if(!navigator.share || !navigator.canShare)throw new Error("Native image sharing is unavailable on this browser. Use Download PNG.");
+ if(!navigator.share||!navigator.canShare)throw new Error("Native image share is unavailable; download the image instead.");
  const file=new File([blob],"oarkieos-invoice-"+receipt.serial+".png",{type:"image/png"});
- if(!navigator.canShare({files:[file]}))throw new Error("File sharing is not supported by this device. Use Download PNG.");
+ if(!navigator.canShare({files:[file]}))throw new Error("This device does not support image-file sharing.");
  await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
+}
+function printSelectedInvoice(){
+ const {receipt,refund,settings}=activeInvoice();
+ const popup=window.open("","_blank");
+ if(!popup)throw new Error("Pop-ups are blocked. Allow printing for this website.");
+ const page=invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
+ const sizes=page==="A4"?"size:A4;margin:10mm":"size:"+page+" auto;margin:0";
+ const markup=renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+ popup.document.open();
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+String(receipt.serial)+' · '+invoiceTemplate+'</title>'+
+ '<link rel="stylesheet" href="/invoice-print.css"><style>@page{'+sizes+'}body{margin:0;background:white!important}</style></head><body>'+markup+'</body></html>');
+ popup.document.close();
+ popup.addEventListener("load",()=>{popup.focus();popup.setTimeout(()=>popup.print(),300)},{once:true});
 }
 
 function onlineOrders(){
