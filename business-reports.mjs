@@ -2,7 +2,7 @@
  * OarkieOS local reports — derived only from real stored business records.
  * Financial values use integer poisha. This module does not synthesize transactions.
  */
-import { ensureSuite, supplierDue, customerDue, accountMovement, ACCOUNTS, saleRefund } from "./business-core.mjs";
+import { ensureSuite, supplierDue, customerDue, accountMovement, ACCOUNTS, saleRefund, payrollOutstanding } from "./business-core.mjs";
 const money = n => (Number(n||0)/100).toFixed(2);
 const qty = n => (Number(n||0)/1000).toFixed(3);
 const fmtDate = (ts) => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(ts));
@@ -143,11 +143,13 @@ r("staff-attendance","Staff","Attendance event register",["Date","Name","Check i
 r("staff-attendance-days","Staff","Attendance days by employee",["Employee","Attendance events","Days"],
  c=>group(c.suite.attendance,x=>c.staffById[x.staffId]?.name||"Removed").map(x=>[x.key,x.count,x.count])),
 r("staff-payroll","Staff","Payroll register",["Month","Employee","Payable BDT","Paid BDT","Remaining BDT"],
- c=>c.suite.payroll.map(x=>[x.month,c.staffById[x.staffId]?.name||"Removed",money(x.payable),money(x.paid),money(x.payable-x.paid)])),
+ c=>c.suite.payroll.map(x=>[x.month,c.staffById[x.staffId]?.name||"Removed",money(x.payable),money(x.payable-payrollOutstanding(c.suite,x.id)),money(payrollOutstanding(c.suite,x.id))])),
 r("staff-payroll-month","Staff","Payroll payable by month",["Month","Payroll entries","Payable BDT"],
  c=>arows(group(c.suite.payroll,x=>x.month,x=>x.payable)).rows),
 r("staff-salary-dues","Staff","Outstanding employee payroll",["Month","Employee","Outstanding BDT"],
- c=>c.suite.payroll.filter(x=>x.payable>x.paid).map(x=>[x.month,c.staffById[x.staffId]?.name||"Removed",money(x.payable-x.paid)])),
+ c=>c.suite.payroll.filter(x=>payrollOutstanding(c.suite,x.id)>0).map(x=>[x.month,c.staffById[x.staffId]?.name||"Removed",money(payrollOutstanding(c.suite,x.id))])),
+r("staff-payroll-installments","Staff","Salary installment payments",["Date","Employee","Account","Amount BDT","Reference"],
+ c=>c.suite.payrollPayments.map(x=>[fmtDate(x.at),c.staffById[x.staffId]?.name||"Removed",x.account,money(x.amount),x.reference||""])),
 /* PROFIT ESTIMATES */
 r("profit-products","Profit estimates","Estimated product gross profit",["Product","Gross revenue BDT","Est. COGS BDT","Est. margin BDT"],
  c=>{const map=new Map();for(const l of lineList(c.sales)){const rec=map.get(l.id)||{name:l.name,revenue:0,cost:0};rec.revenue+=l.amount;rec.cost+=Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000);map.set(l.id,rec);}return [...map.values()].sort((a,b)=>b.revenue-a.revenue).map(x=>[x.name,money(x.revenue),money(x.cost),money(x.revenue-x.cost)]);}),
