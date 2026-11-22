@@ -9,6 +9,7 @@ import {
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
 import {INVOICE_TYPES, renderInvoiceTemplate} from "./invoice-templates.mjs";
+import {renderInvoiceImage} from "./invoice-export.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
 const TABS = [
@@ -298,12 +299,12 @@ async function invoiceImageBlob(){
  const {receipt,refund,settings}=activeInvoice();
  // The existing accessible PNG renderer is a safe fallback for browser image
  // export. The precisely dimensioned reference layouts are printed from HTML.
- return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,settings,refund)};
+ return {receipt,blob:await renderInvoiceImage(shop.shop,receipt,settings,refund,invoiceTemplate)};
 }
 async function invoiceDownloadImage(){
  const {receipt,blob}=await invoiceImageBlob();
  download("oarkieos-invoice-"+String(receipt.serial).padStart(5,"0")+".png",blob);
- flash="Invoice image downloaded. For exact paper-layout output, use Print → Save as PDF.";
+ flash="Monochrome invoice image exported in the selected template.";
  render();
 }
 async function invoiceNativeShare(){
