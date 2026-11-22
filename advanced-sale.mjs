@@ -40,6 +40,11 @@ export function calculateAdvancedSale(state,details) {
  const payments=ACCOUNTS.map(account=>({account,amount:cents(paymentInputs[account]||0)})).filter(x=>x.amount>0);
  const paid=payments.reduce((sum,p)=>sum+p.amount,0);
  if(paid>total)throw new Error("Payments exceed the amount due.");
+ const cashApplied=payments.find(p=>p.account==="Cash")?.amount||0;
+ const cashTendered=details.cashTendered===undefined||details.cashTendered===""?cashApplied:cents(details.cashTendered);
+ if(cashTendered<cashApplied)throw new Error("Cash tendered is less than the applied cash payment.");
+ if(!cashApplied&&cashTendered)throw new Error("Enter a cash payment before recording cash change.");
+ const change=cashTendered-cashApplied;
  const due=total-paid;
  const customer=details.customerId?s.customers.find(x=>x.id===details.customerId):null;
  if(details.customerId&&!customer)throw new Error("Customer record missing.");
@@ -51,7 +56,7 @@ export function calculateAdvancedSale(state,details) {
  return {lines,subtotal,discount,tax,shipping,vatRate,total,paid,due,payments,
    customer:customer?.name||"Walk-in Customer",customerId:customer?.id||null,
    cashier:employee?.name||"Owner",cashierId:employee?.id||null,
-   method:payments.length===0?"Due":payments.length===1?payments[0].account:"Split"};
+   cashTendered,change,method:payments.length===0?"Due":payments.length===1?payments[0].account:"Split"};
 }
 export async function recordAdvancedSale(shopId,details){
  const db=await openDb();
@@ -83,7 +88,7 @@ export async function recordAdvancedSale(shopId,details){
       subtotal:result.subtotal,discount:result.discount,tax:result.tax,vatRate:result.vatRate,
       shipping:result.shipping,total:result.total,paid:result.paid,due:result.due,
       method:result.method,payments:result.payments,
-      tender:result.paid,change:0,lines:result.lines,requestId
+      tender:result.cashTendered,change:result.change,lines:result.lines,requestId
     };
     if(result.due>0){
       st.backOffice.customerLedger.unshift({id:makeId(),at,
