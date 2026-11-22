@@ -10,7 +10,7 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
  if(!["invoice","challan","thermal58","thermal80"].includes(type))throw new Error("Unknown invoice type.");
  const thermal=type.startsWith("thermal"),challan=type==="challan";
  const W=thermal?(type==="thermal58"?440:560):1120;
- const H=thermal?(450+sale.lines.length*88+220):Math.max(1520,940+sale.lines.length*66);
+ const H=thermal?(450+sale.lines.length*88+220):Math.max(1520,900+sale.lines.length*82);
  const canvas=document.createElement("canvas"),scale=2;
  canvas.width=W*scale;canvas.height=H*scale;
  const c=canvas.getContext("2d");
