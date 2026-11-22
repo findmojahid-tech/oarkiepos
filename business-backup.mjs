@@ -3,7 +3,7 @@
  * Import a full original-format business export into a NEW local business.
  * Never overwrite an existing shop or mutate the source backup.
  */
-import { openDb, ensureSuite, makeId } from "./business-core.mjs";
+import { openDb, ensureSuite, makeId, DB_NAME, DB_VERSION } from "./business-core.mjs";
 
 export const BACKUP_FORMAT = "posora-register-backup";
 export const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
@@ -107,9 +107,40 @@ export function planBusinessRestore(backup, businessName, id = makeId()) {
   return { state, receipts, summary };
 }
 
+
+/** The original POS creates v1 stores on first run; enable recovery on a new device
+ *  even if the user has not created a local business there yet. */
+export async function ensureRestoreDatabase() {
+ if (!globalThis.indexedDB) throw new Error("IndexedDB is unavailable in this browser.");
+ return new Promise((resolve,reject)=>{
+   const request=indexedDB.open(DB_NAME, DB_VERSION);
+   request.onupgradeneeded=()=>{
+     const database=request.result;
+     if (!database.objectStoreNames.contains("stores")) {
+       database.createObjectStore("stores",{keyPath:"shop.id"});
+     }
+     if (!database.objectStoreNames.contains("sales")) {
+       const store=database.createObjectStore("sales",{keyPath:["shop","id"]});
+       store.createIndex("bySerial",["shop","serial"],{unique:true});
+       store.createIndex("byTime",["shop","created"]);
+     }
+   };
+   request.onsuccess=()=>{
+     const database=request.result;
+     const valid=database.objectStoreNames.contains("stores") && database.objectStoreNames.contains("sales");
+     database.close();
+     if(valid) resolve();
+     else reject(new Error("The existing POS database is incomplete; no data was changed."));
+   };
+   request.onerror=()=>reject(request.error||new Error("Could not prepare local recovery storage."));
+   request.onblocked=()=>reject(new Error("Close other POS tabs before restoring."));
+ });
+}
+
 export async function restoreBusinessFromBackup(backup, businessName) {
   // All verification runs before the IndexedDB transaction starts.
   const { state, receipts, summary } = planBusinessRestore(backup, businessName);
+  await ensureRestoreDatabase();
   const db = await openDb();
   await new Promise((resolve,reject) => {
     let tx,fail;
