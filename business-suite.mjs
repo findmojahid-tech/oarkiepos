@@ -20,6 +20,7 @@ const TABS = [
   ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"],["backups","Backup & restore"]
 ];
 const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
+if(!WORKSPACE_MODE){const posMono=document.createElement("link");posMono.rel="stylesheet";posMono.href="/pos-monochrome.css";document.head.append(posMono);}
 const NAV_PATHS = {
  overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
  checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
