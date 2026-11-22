@@ -3,17 +3,19 @@ import {
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
-  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
+  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
+  payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
+import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
 const TABS = [
   ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
   ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
   ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
-  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"]
+  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"],["backups","Backup & restore"]
 ];
 const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
 const NAV_PATHS = {
@@ -32,7 +34,8 @@ const NAV_PATHS = {
  reminders:"M3 5h18v13H8l-5 3V5zM7 9h10m-10 4h7",
  returns:"M3 7v5h5m-5 0a9 9 0 1 0 3-7",
  labels:"M3 6v12m4-12v12m3-12v12m4-12v12m3-12v12m4-12v12",
- reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7"
+ reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7",
+ backups:"M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5"
 };
 const navIcon = id => '<svg class="nav-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(NAV_PATHS[id]||NAV_PATHS.overview)+'"/></svg>';
 const rootHost = document.createElement("div");
@@ -64,7 +67,7 @@ const box = (title, body, description="") => '<section class="panel"><div class=
 const button = (label,action,cls="secondary",attrs="") => '<button type="button" class="'+cls+'" data-action="'+action+'" '+attrs+'>'+safe(label)+'</button>';
 const submit = label => '<button class="primary" type="submit"'+(busy?' disabled':'')+'>'+safe(label)+'</button>';
 const foot = note => '<p class="notice">'+safe(note)+'</p>';
-const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.0 Beta</small></div></div>'+
+const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.1 Beta</small></div></div>'+
   '<div class="suite-actions">'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
   button("Refresh","refresh","quiet")+(WORKSPACE_MODE?button("Open POS","go-pos","primary"):button("Close","close","quiet close"))+'</div></header>';
 const suite = () => ensureSuite(shop?.backOffice);
@@ -347,11 +350,23 @@ function accounts() {
    field("Amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
    field("Reference","note","text","",'maxlength="160"')+
    submit("Record transfer")+'</form>';
+ const today=bdDate(Date.now()),todayCash=cashMovementsForDay(s,sales,today);
+ const closingForm='<form data-form="cashClose" class="form-grid">'+
+   field("Closing date","date","date",today,'required')+
+   field("Opening cash ৳","opening","number",0,'min="0" step="0.01" required')+
+   field("Cash physically counted ৳","counted","number","","min=\"0\" step=\"0.01\" required")+
+   field("Notes / discrepancy reason","note","text","",'maxlength="240"')+
+   submit("Record end-of-day cash closing")+'</form>';
+ const closings=s.cashClosings.slice(0,50).map(x=>[safe(x.date),amountText(x.opening),amountText(x.expected),amountText(x.counted),
+   '<strong class="'+(x.variance===0?"":"variance-alert")+'">'+amountText(x.variance)+'</strong>']);
  const recent=s.transfers.map(x=>[safe(date(x.at)),safe(x.from),safe(x.to),amountText(x.amount)]);
  return box("Recorded account movements",
    rows(["Account","Opening","Recorded balance"],info),
    "Calculated from the selected business's recorded POS sales, supplier payments, due collections, manual income/expenses and transfers; not bank-verified.")+
    '<div class="two">'+box("Opening balances",opening)+box("Transfer between accounts",transfer)+'</div>'+
+   '<div class="two">'+box("End-of-day cash count",closingForm,
+    "Today’s recorded cash movements: "+amountText(todayCash.net)+". Enter your physical opening float and counted cash.")+
+    box("Cash closing history",rows(["Date","Opening","Expected","Counted","Variance"],closings))+'</div>'+
    box("Transfer history",rows(["Date","From","To","Amount"],recent))+
    foot("Card/MFS records are not payment settlement confirmation. Refunds remain in separate return records until manually paid and reconciled.");
 }
@@ -375,13 +390,22 @@ function staff() {
    field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
    select("Paid from","account",ACCOUNTS.map(a=>[a,a]))+
    submit("Record payroll")+'</form>';
+ const unpaid=s.payroll.filter(x=>payrollOutstanding(s,x.id)>0);
+ const settlement=!unpaid.length?foot("No outstanding salary payments. Record payroll first."):'<form data-form="payrollPayment" class="form-grid">'+
+   select("Employee / salary month","payrollId",unpaid.map(x=>[x.id,(s.staff.find(e=>e.id===x.staffId)?.name||"Employee")+" · "+x.month+" · "+amountText(payrollOutstanding(s,x.id))+" due"]))+
+   field("Payment amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
+   select("Paid from account","account",ACCOUNTS.map(a=>[a,a]))+
+   field("Payment reference","reference","text","",'maxlength="160"')+submit("Record salary installment")+'</form>';
  const rowsStaff=s.staff.map(e=>[safe(e.name),safe(e.role),safe(e.phone||"—"),amountText(e.salary),e.active?"Active":"Inactive"]);
  const rowsAttendance=s.attendance.slice(0,45).map(x=>[safe(x.date),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),safe(date(x.checkIn)),x.checkOut?safe(date(x.checkOut)):"Checked in"]);
- const payrollRows=s.payroll.slice(0,40).map(x=>[safe(x.month),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.payable),amountText(x.paid),amountText(x.payable-x.paid)]);
+ const payrollRows=s.payroll.slice(0,40).map(x=>[safe(x.month),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.payable),amountText(x.payable-payrollOutstanding(s,x.id)),amountText(payrollOutstanding(s,x.id))]);
+ const installmentRows=s.payrollPayments.slice(0,40).map(x=>[safe(date(x.at)),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.amount),safe(x.account),safe(x.reference||"—")]);
  return '<div class="two">'+box("New employee",add)+box("Attendance",attend)+'</div>'+
    box("Staff directory",rows(["Name","Role","Phone","Monthly salary","Status"],rowsStaff))+
    '<div class="two">'+box("Payroll",payroll,"Monthly pay less deductions plus bonus; recorded payments also enter the cashbook once.")+
    box("Recent attendance",rows(["Date","Employee","Check in","Check out"],rowsAttendance))+'</div>'+
+   '<div class="two">'+box("Pay outstanding salaries",settlement,"Supports partial salary payments. Each payment posts to the selected account exactly once.")+
+   box("Salary installment history",rows(["Date","Employee","Amount","Account","Reference"],installmentRows))+'</div>'+
    box("Salary history",rows(["Month","Employee","Payable","Paid","Remaining"],payrollRows))+
    foot("These are local employee records, not real access-controlled user logins. Secure permissions need cloud authentication and server enforcement.");
 }
@@ -472,6 +496,40 @@ function currentReport(){
  }
  return {...report, rows: indices.map(i=>report.rows[i])};
 }
+
+function restoreForm(){
+ return '<form data-form="restoreBackup" class="form-grid restore-form">'+
+  '<label class="field"><span>Complete business backup (.json)</span><input name="backupFile" type="file" accept=".json,.posora.json,application/json" required></label>'+
+  field("New business name (optional)","restoreName","text","",'maxlength="90" placeholder="Original business (Restored)"')+
+  submit("Validate & restore as new business")+'</form>';
+}
+function backups(){
+ const metrics='<div class="metrics">'+[
+  ["Catalog products",shop.products.length],["Saved invoices",sales.length],
+  ["Suppliers",suite().suppliers.length],["Customers",suite().customers.length]
+ ].map(([k,v])=>'<div class="metric"><span>'+safe(k)+'</span><strong>'+num(v)+'</strong></div>').join("")+'</div>';
+ return metrics+
+   box("Complete business backup",'<div class="backup-actions">'+button("Download full JSON backup","backup","primary")+button("Export sales CSV","export-sales","secondary")+'</div>'+
+    foot("Contains receipts, catalog, stock, ledgers, payments, payroll, online orders, invoice branding and saved business settings."),
+    "Keep two dated backup copies outside your browser. This device is not a cloud backup.")+
+   box("Restore without overwriting",restoreForm(),"Import as a separate business with a new ID. Existing shops and receipts remain unchanged.")+
+   '<div class="backup-help"><strong>Moving to another computer?</strong><p>Download the full JSON on the original device, open OarkieOS in a browser on the new device, and import the file here. Restoring does not turn on automatic synchronization.</p></div>';
+}
+async function restoreFromForm(form){
+ const file=form.querySelector('input[name="backupFile"]')?.files?.[0];
+ const name=form.querySelector('input[name="restoreName"]')?.value||"";
+ const {backup,summary}=await parseBackupFile(file);
+ const yes=window.confirm("Restore "+summary.businessName+" as a NEW separate business?\\n"+summary.products+
+  " products, "+summary.invoices+" saved invoices.\\nNo existing business will be replaced.");
+ if(!yes)return false;
+ const result=await restoreBusinessFromBackup(backup,name);
+ await load(false,result.shop.id);
+ selectedSale=sales[0]?.id||"";
+ tab="overview";needReload=true;
+ flash="Backup restored as '"+result.shop.name+"'. Open POS Counter to check receipts and balances.";
+ return true;
+}
+
 function reports(){
  const report=currentReport();
  const categories=[...new Set(REPORTS.map(x=>x.section))];
@@ -551,8 +609,8 @@ function imageReport(){
 }
 
 function content() {
-  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
-  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
+  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="restore-welcome">'+restoreForm()+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
+  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():tab==="backups"?backups():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
@@ -670,6 +728,8 @@ async function handleForm(form) {
       s.accountOpening[f.account]=cents(f.opening);
     } else if(type==="transfer") {
       recordTransfer(s,f);
+    } else if(type==="cashClose") {
+      recordCashClose(s,sales,f);
     } else if(type==="staff") {
       recordStaff(s,f);
     } else if(type==="attendance") {
@@ -678,6 +738,8 @@ async function handleForm(form) {
       else throw new Error("Invalid attendance action.");
     } else if(type==="payroll") {
       recordPayroll(s,f);
+    } else if(type==="payrollPayment") {
+      recordPayrollPayment(s,f.payrollId,f);
     } else if(type==="customerLedger") {
       if(!s.customers.some(x=>x.id===f.customerId)) throw new Error("Customer missing.");
       if(!["due","collection"].includes(f.kind)) throw new Error("Invalid ledger entry.");
@@ -779,7 +841,14 @@ app.addEventListener("change",async event=>{
 app.addEventListener("submit",async event=>{
   const form=event.target.closest("form[data-form]");
   if(!form)return;
-  event.preventDefault();if(busy||!shop)return;
+  event.preventDefault();if(busy)return;
+  if(form.dataset.form==="restoreBackup"){
+    busy=true;error="";flash="";
+    try{await restoreFromForm(form);}catch(e){error=e.message||String(e);}
+    finally{busy=false;render();}
+    return;
+  }
+  if(!shop)return;
   if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
   if(form.dataset.form==="reportFilter"){
     const f=Object.fromEntries(new FormData(form).entries());

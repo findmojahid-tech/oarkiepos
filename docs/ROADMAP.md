@@ -49,3 +49,14 @@
 - [ ] Financial audit double-entry bookkeeping, profit by staff, detailed cost history
 
 Each unchecked item is currently **not implemented and must not be marketed as shipped**.
+
+## v3.1 reliability progress
+
+- [x] Dedicated Backup & restore UI (non-destructive restore to new business)
+- [x] Fresh-browser restore into v1 IndexedDB stores
+- [x] Payroll partial payment and salary balance reconciliation
+- [x] End-of-day cash closing and cash variance reports
+- [x] Supabase RLS schema draft (not deployed)
+- [ ] Dedicated OarkieOS Supabase project, user authorization and secure cloud tenancy
+- [ ] Live-device QA for backup restore across Chrome/Edge/Safari and hardware scanners/printers
+- [ ] Server-verified cross-tenant isolation and eventual-consistency sync tests

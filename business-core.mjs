@@ -22,6 +22,8 @@ export const blankSuite = () => ({
   staff: [],
   attendance: [],
   payroll: [],
+  payrollPayments: [],
+  cashClosings: [],
   transfers: [],
   onlineOrders: [],
   codSettlements: [],
@@ -325,6 +327,45 @@ export function recordPayroll(suite,details) {
   if(paid) suite.cashbook.unshift({id:makeId(),at:item.at,kind:"expense",account,category:"Payroll",amount:paid,note:staff.name+" · "+month,sourceId:item.id});
   return item;
 }
+/**
+ * Payroll can be paid in installments. Historical payroll records and initial
+ * payments remain immutable; subsequent payments are independent postings.
+ */
+export function payrollOutstanding(suite, payrollId) {
+  const payroll = suite.payroll.find(x => x.id === payrollId);
+  if (!payroll) throw new Error("Payroll record not found.");
+  const paidLater = (suite.payrollPayments || [])
+    .filter(x => x.payrollId === payrollId)
+    .reduce((sum, x) => sum + x.amount, 0);
+  return Math.max(0, payroll.payable - payroll.paid - paidLater);
+}
+export function recordPayrollPayment(suite, payrollId, details) {
+  const payroll = suite.payroll.find(x => x.id === payrollId);
+  if (!payroll) throw new Error("Payroll record not found.");
+  const amount = requirePositiveAmount(details.amount);
+  if (amount > payrollOutstanding(suite, payrollId)) {
+    throw new Error("Salary payment exceeds remaining payable amount.");
+  }
+  const account = String(details.account || "Cash");
+  if (!ACCOUNTS.includes(account)) throw new Error("Invalid salary payment account.");
+  const reference = String(details.reference || "").trim().slice(0, 160);
+  const at = Date.now();
+  const entry = {
+    id: makeId(), at, payrollId, staffId: payroll.staffId,
+    amount, account, reference
+  };
+  suite.payrollPayments.unshift(entry);
+  const employee = suite.staff.find(x => x.id === payroll.staffId);
+  suite.cashbook.unshift({
+    id: makeId(), at, kind: "expense", account,
+    category: "Payroll", amount,
+    note: (employee?.name || "Employee") + " · " + payroll.month +
+      (reference ? " · " + reference : ""),
+    sourceId: entry.id
+  });
+  return entry;
+}
+
 export function recordTransfer(suite,details) {
  const amount=requirePositiveAmount(details.amount);
  const from=String(details.from),to=String(details.to);
@@ -429,4 +470,48 @@ export function remainingCod(suite,orderId){
  const order=suite.onlineOrders.find(o=>o.id===orderId);
  if(!order||order.payment!=="COD"||order.status==="Cancelled"||order.status==="RTO")return 0;
  return Math.max(0,order.total-suite.codSettlements.filter(x=>x.orderId===order.id).reduce((sum,x)=>sum+x.gross,0));
+}
+
+
+/**
+ * Daily cash-count reconciliation, by Asia/Dhaka business day.
+ * Snapshot is immutable and marked as local/recorded, not bank-verified.
+ */
+export function dayKey(timestamp) {
+ const date=new Date(timestamp);
+ if(!Number.isFinite(date.getTime()))throw new Error("Invalid transaction timestamp.");
+ return date.toLocaleDateString("en-CA",{timeZone:"Asia/Dhaka",year:"numeric",month:"2-digit",day:"2-digit"});
+}
+export function cashMovementsForDay(suite, sales, date) {
+ toDay(date);
+ const onDate=x=>dayKey(x.at??x.created)===date;
+ const sum=(list,amount)=>list.filter(onDate).reduce((n,x)=>n+amount(x),0);
+ const saleCash=sum(sales.filter(x=>x.method==="Cash"),x=>x.total);
+ const income=sum(suite.cashbook.filter(x=>x.kind==="income"&&x.account==="Cash"),x=>x.amount);
+ const expenses=sum(suite.cashbook.filter(x=>x.kind==="expense"&&x.account==="Cash"),x=>x.amount);
+ const supplierPurchases=sum(suite.purchases.filter(x=>(x.method||"Cash")==="Cash"),x=>x.paid);
+ const supplierSettlements=sum(suite.supplierPayments.filter(x=>x.method==="Cash"),x=>x.amount);
+ const refunds=sum(suite.returns.filter(x=>(x.refundAccount||"Cash")==="Cash"),x=>x.refund);
+ const collections=sum(suite.customerLedger.filter(x=>x.kind==="collection"&&(x.account||"Cash")==="Cash"),x=>x.amount);
+ const onlinePrepaid=sum(suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&x.status!=="Cancelled"&&x.account==="Cash"),x=>x.paid);
+ const cod=sum(suite.codSettlements.filter(x=>x.account==="Cash"),x=>x.net);
+ const transferIn=sum(suite.transfers.filter(x=>x.to==="Cash"),x=>x.amount);
+ const transferOut=sum(suite.transfers.filter(x=>x.from==="Cash"),x=>x.amount);
+ const net=saleCash+income+collections+onlinePrepaid+cod+transferIn-
+   expenses-supplierPurchases-supplierSettlements-refunds-transferOut;
+ return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,collections,onlinePrepaid,cod,transferIn,transferOut,net};
+}
+export function recordCashClose(suite,sales,details) {
+ const date=toDay(details.date);
+ if(date>dayKey(Date.now()))throw new Error("Cannot close a future business day.");
+ if(suite.cashClosings.some(x=>x.date===date))throw new Error("Cash closing for this date already exists.");
+ const opening=cents(details.opening||0);
+ const counted=cents(details.counted);
+ const movements=cashMovementsForDay(suite,sales,date);
+ const expected=opening+movements.net;
+ const variance=counted-expected;
+ const entry={id:makeId(),at:Date.now(),date,opening,counted,expected,variance,movements,
+   note:String(details.note||"").slice(0,240)};
+ suite.cashClosings.unshift(entry);
+ return entry;
 }

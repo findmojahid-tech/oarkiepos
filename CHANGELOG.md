@@ -1,5 +1,17 @@
 # OarkieOS Changelog
 
+## v3.1.0-beta.1 — Reliability, backup restore & daily settlement (2026-11-22)
+
+- Added safe full-backup validation and non-destructive restore-as-new-business UI, including fresh browser support.
+- Restored businesses retain POS receipt history, stock, ledgers, invoices, metadata and correct next serial number.
+- Added salary installment payments, outstanding payroll guard, balance history and cashbook postings.
+- Added end-of-day cash closing with signed variance, once-per-day guard and account movement breakdown.
+- Reporting expanded to 77 report types.
+- Prepared isolated Supabase RLS schema, not deployed or connected to production.
+- Tested 35 automated regressions plus new browser-storage restore and salary/cash flow simulation.
+
+**Still beta:** no dedicated cloud database/auth, no real multi-device sync, no official SMS/courier APIs, no hardware printer certification.
+
 ## v3.0.0-beta.1 — Business Workspace (2026-11-22)
 
 - Replaced previously unchanged homepage with a full-screen business management workspace; retained the original POS at `/pos.html`.
