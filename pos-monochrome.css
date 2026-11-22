@@ -1,0 +1,30 @@
+/* Neutral POS surface. Product photography and uploaded branding stay in full color. */
+:root{
+ color-scheme:light;
+ --ink:#101010;
+ --muted:#707070;
+ --soft:#f5f5f5;
+ --line:#e5e5e5;
+ --paper:#fff;
+ --lime:#e7e7e7;
+ --accent:#151515;
+ --shade:0 2px 7px #00000009,0 12px 30px #00000008;
+}
+body{background:#f8f8f8;color:#151515}
+.rail{background:#161616;border-right:1px solid #2b2b2b}
+.rail nav button.active{background:#fff;color:#111;box-shadow:none}
+.rail nav button:hover:not(.active){background:#303030}
+.brand-mark{background:#f0f0f0;box-shadow:none}
+.brand-mark i{background:#151515}
+.app-head{background:#fff;border-bottom:1px solid #e3e3e3}
+.wordmark>span{color:#656565}
+.primary{background:#131313;color:white;border-color:#131313}
+.primary:hover:enabled{background:#333}
+.secondary,.range-select,.scan-button{background:#fff;border-color:#dcdcdc;color:#222}
+.secondary:hover:enabled,.scan-button:hover{background:#f2f2f2}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline-color:#818181}
+.search:focus-within{border-color:#666;box-shadow:0 0 0 3px #eaeaea}
+input:focus,select:focus{border-color:#666}
+.workspace-menu{box-shadow:0 14px 48px #00000014}
+.page-head h1,.page-head h2,.page-head h3{color:#141414}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
