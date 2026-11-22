@@ -1,6 +1,6 @@
 # OarkieOS Business Workspace
 
-**Version 3.1.0 beta — Retail POS + offline business management**
+**Version 3.2.0 beta — Retail POS + offline business management**
 
 **Public website:** https://oarkieos.vercel.app/  
 **Private GitHub:** https://github.com/findmojahid-tech/oarkiepos
@@ -59,3 +59,9 @@ This version is a tested beta, **not a fully validated commercial SaaS**. See `d
 - **Cloud isolation draft** in cloud/schema-draft.sql uses Supabase RLS but is NOT deployed. Dedicated Supabase project selection and permission are required.
 
 Data is still local to the browser. Invoice printer/scanner hardware, multi-device sync, payment providers, and trusted staff authentication have NOT been verified or activated.
+
+## v3.2 monochrome printing
+
+Navigate to **Invoice Studio** in OarkieOS Workspace (or use the new **Invoice Studio** shortcut from the preserved POS screen). Choose A4 Invoice, A4 Delivery Challan, 58mm Receipt or 80mm Receipt. The structure is inspired by customer-supplied screenshots, with an independently styled monochrome system. You may upload a compressed logo, change merchant/branch details, and print/PNG-export/share the selected document. PDF can be saved from the native print dialog. Printer animation reflects print intent, **not verified physical output**.
+
+**Exchange management** in Returns now validates the original invoice quantity and stock, adjusts replacement stock atomically, records manual settlement, and prevents duplicate exchanges. Manual sales-to-staff attribution supports staff-wise estimated profit reports. Review `docs/FEATURE-COVERAGE.md` for all original requested Bengali POS features and explicit limitations.

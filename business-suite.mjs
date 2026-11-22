@@ -1,13 +1,15 @@
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
-  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
+  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn, recordExchange, assignSaleToStaff,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
+import {INVOICE_TYPES, renderInvoiceTemplate} from "./invoice-templates.mjs";
+import {renderInvoiceImage} from "./invoice-export.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
 const TABS = [
@@ -18,6 +20,8 @@ const TABS = [
   ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"],["backups","Backup & restore"]
 ];
 const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
+if(!WORKSPACE_MODE){const posMono=document.createElement("link");posMono.rel="stylesheet";posMono.href="/pos-monochrome.css";document.head.append(posMono);}
+if(!WORKSPACE_MODE){const invLink=document.createElement("a");invLink.href="/?view=invoices";invLink.className="pos-invoice-shortcut";invLink.textContent="Invoice Studio";document.body.append(invLink);}
 const NAV_PATHS = {
  overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
  checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
@@ -47,11 +51,14 @@ const css = document.createElement("link");
 css.rel = "stylesheet";
 css.href = "/business-suite.css";
 shadow.append(css);
+const invoiceCss=document.createElement("link");invoiceCss.rel="stylesheet";invoiceCss.href="/invoice-print.css";shadow.append(invoiceCss);
+const monochromeCss=document.createElement("link");monochromeCss.rel="stylesheet";monochromeCss.href="/oarkie-monochrome.css";shadow.append(monochromeCss);
 const app = document.createElement("div");
 shadow.append(app);
-let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
+let opened = WORKSPACE_MODE, busy = false, tab = (WORKSPACE_MODE && TABS.some(x=>x[0]===new URLSearchParams(location.search).get("view"))?new URLSearchParams(location.search).get("view"):"overview"), shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
+let invoiceTemplate="invoice",invoicePopup=false,invoicePrinting=false;
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
 const bdDate = ts => new Date(ts).toLocaleDateString("en-CA",{timeZone:"Asia/Dhaka"});
@@ -240,46 +247,90 @@ function cashbook() {
 
 
 
+function activeInvoice(){
+ const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ if(!receipt)throw new Error("Choose a saved invoice first.");
+ const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
+ return {receipt,refund,settings:suite().businessSettings||{}};
+}
+function invoiceMarkupSelected(){
+ const {receipt,settings,refund}=activeInvoice();
+ return renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+}
+function invoiceStudioModal(){
+ if(!invoicePopup)return "";
+ return '<div class="invoice-modal-scrim"><section role="dialog" aria-modal="true" aria-label="Invoice and print preview" class="invoice-print-modal">'+
+  '<div class="invoice-modal-header"><div><strong>Invoice & Print</strong><span>Preview before printing · Black & white</span></div>'+
+  button("Close preview","invoice-preview-close","quiet")+'</div>'+
+  '<div class="invoice-modal-controls">'+select("Document template","popupInvoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
+  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+'</div>'+
+  '<div class="printer-animation '+(invoicePrinting?"printing":"")+'" aria-label="Illustrated printer showing a receipt emerging">'+
+  '<div class="printer-body"><span class="printer-light"></span><span class="printer-slot"></span></div><div class="printer-paper"><span>OARKIEOS</span><i></i><i></i><i></i><i></i></div>'+
+  '<p>Animated preview only — printing is handled by your browser and printer.</p></div>'+
+  '<div class="invoice-modal-document">'+invoiceMarkupSelected()+'</div></section></div>';
+}
 function invoiceCenter(){
- const s=suite();
- const config=s.businessSettings||{};
- const sale=sales.find(x=>x.id===selectedSale)||sales[0];
- const setup='<form data-form="invoiceSettings" class="form-grid">'+
-  field("Business contact","phone","text",config.phone||"",'maxlength="40"')+
-  field("Business address","address","text",config.address||"",'maxlength="120"')+
-  field("Receipt footer","footer","text",config.footer||"",'maxlength="150"')+
+ const settings=suite().businessSettings||{}, receipt=sales.find(x=>x.id===selectedSale)||sales[0];
+ const setup='<form data-form="invoiceSettings" class="form-grid invoice-branding">'+
+  field("Business contact","phone","text",settings.phone||"",'maxlength="40"')+
+  field("Business address","address","text",settings.address||"",'maxlength="160"')+
+  field("Branch name","branch","text",settings.branch||"",'maxlength="90"')+
+  field("Invoice prefix","prefix","text",settings.prefix||"INV",'maxlength="8" pattern="[A-Za-z0-9-]+"')+
+  field("Prepared by","author","text",settings.author||"Cashier",'maxlength="80"')+
+  field("Authorized signature","authorized","text",settings.authorized||"Authorized",'maxlength="80"')+
+  field("Receipt footer","footer","text",settings.footer||"Thank you for shopping.",'maxlength="180"')+
+  field("Default remarks","notes","text",settings.notes||"",'maxlength="240"')+
+  '<label class="field invoice-logo-field"><span>Upload business logo (PNG/JPG/WebP, max 180 KB)</span><input type="file" accept="image/png,image/jpeg,image/webp" data-invoice-logo="1"></label>'+
   submit("Save invoice branding")+'</form>';
- if(!sale)return box("Invoice Studio",foot("Complete a sale at the POS Counter first. Invoices will appear automatically."))+
-  box("Invoice branding",setup);
- const refund=s.returns.filter(x=>x.saleId===sale.id).reduce((sum,x)=>sum+x.refund,0);
- const picker=select("Select saved receipt","invoiceId",sales.slice(0,300).map(x=>[x.id,"PS-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),sale.id,'data-invoice-select="1"');
- return box("Premium invoice actions",picker+
-   '<div class="invoice-toolbar">'+button("Print A4","invoice-print","primary")+
-   button("Download PNG","invoice-png","secondary")+
-   button("Share image","invoice-share","secondary")+
-   button("Original 58/80mm templates","invoice-legacy","secondary")+'</div>'+
-   foot("Printing uses your browser's print dialog. PNG is a high-resolution rendered image. Share uses your device's native Share feature when supported."))+
-   '<div class="invoice-stage">'+invoiceMarkup(shop.shop,sale,config,refund)+'</div>'+
-   box("Business invoice branding",setup,
-   "Business name comes from the original POS. Contact/address/footer are saved for this business and included in its backup.");
+ const picker=receipt?select("Select original POS sale","invoiceId",sales.slice(0,300).map(x=>[x.id,"INV-"+String(x.serial).padStart(5,"0")+" · "+date(x.created)+" · "+amountText(x.total)]),receipt.id,'data-invoice-select="1"'):"";
+ const toolbar=receipt?'<div class="invoice-toolbar">'+
+  select("Template / paper size","invoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
+  button("Preview & print","invoice-preview","primary")+button("Print now","invoice-print","secondary")+
+  button("Download image","invoice-png","secondary")+
+  button("Share image","invoice-share","secondary")+
+  button("Original Studio / Ledger receipts","invoice-legacy","secondary")+
+  '</div>':foot("Complete a sale at the POS counter first; its saved receipts will appear here.");
+ return box("Invoice & delivery documents",picker+toolbar+
+  foot("A4 Invoice, A4 Delivery Challan and 58/80mm receipts. Print sizes use actual millimeters. No colored accent is used."),
+  "Reference-based invoice structure. All totals come from the original sale, without inventing VAT or due amounts.")+
+  (receipt?'<div class="invoice-reference-stage"><div class="invoice-reference-paper">'+invoiceMarkupSelected()+'</div></div>':"")+
+  box("Business identity & branding",setup,"Changes are saved separately for this business. Print your own name, logo, branch, prepared-by and footer.")+
+  invoiceStudioModal();
 }
 async function invoiceImageBlob(){
- const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
- if(!receipt)throw new Error("No saved receipt is selected.");
- const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
- return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund)};
+ const {receipt,refund,settings}=activeInvoice();
+ // The existing accessible PNG renderer is a safe fallback for browser image
+ // export. The precisely dimensioned reference layouts are printed from HTML.
+ return {receipt,blob:await renderInvoiceImage(shop.shop,receipt,settings,refund,invoiceTemplate)};
 }
 async function invoiceDownloadImage(){
  const {receipt,blob}=await invoiceImageBlob();
  download("oarkieos-invoice-"+String(receipt.serial).padStart(5,"0")+".png",blob);
- flash="Invoice image downloaded.";render();
+ flash="Monochrome invoice image exported in the selected template.";
+ render();
 }
 async function invoiceNativeShare(){
  const {receipt,blob}=await invoiceImageBlob();
- if(!navigator.share || !navigator.canShare)throw new Error("Native image sharing is unavailable on this browser. Use Download PNG.");
+ if(!navigator.share||!navigator.canShare)throw new Error("Native image share is unavailable; download the image instead.");
  const file=new File([blob],"oarkieos-invoice-"+receipt.serial+".png",{type:"image/png"});
- if(!navigator.canShare({files:[file]}))throw new Error("File sharing is not supported by this device. Use Download PNG.");
+ if(!navigator.canShare({files:[file]}))throw new Error("This device does not support image-file sharing.");
  await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
+}
+function printSelectedInvoice(){
+ const {receipt,refund,settings}=activeInvoice();
+ const popup=window.open("","_blank");
+ if(!popup)throw new Error("Pop-ups are blocked. Allow printing for this website.");
+ const page=invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
+ const sizes=page==="A4"?"size:A4;margin:10mm":"size:auto;margin:0";
+ const markup=renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+ popup.document.open();
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+String(receipt.serial)+' · '+invoiceTemplate+'</title>'+
+ '<link rel="stylesheet" href="/invoice-print.css"><style>@page{'+sizes+'}body{margin:0;background:white!important}</style></head><body>'+markup+'</body></html>');
+ popup.document.close();
+ let invoked=false;
+ const triggerPrint=()=>{if(invoked)return;invoked=true;popup.focus();popup.print();};
+ popup.addEventListener("load",()=>popup.setTimeout(triggerPrint,250),{once:true});
+ popup.setTimeout(triggerPrint,1000);
 }
 
 function onlineOrders(){
@@ -390,6 +441,11 @@ function staff() {
    field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
    select("Paid from","account",ACCOUNTS.map(a=>[a,a]))+
    submit("Record payroll")+'</form>';
+ const attribution=(!active.length||!sales.length)?foot("Add staff and a saved POS sale to attribute revenue."):'<form data-form="salesAttribution" class="form-grid">'+
+   select("Saved invoice","saleId",sales.slice(0,300).map(x=>[x.id,"#"+x.serial+" · "+amountText(x.total)]))+
+   select("Employee","staffId",active.map(x=>[x.id,x.name]))+
+   submit("Attribute invoice to staff")+'</form>';
+ const attributionRows=s.salesAttribution.slice(0,60).map(x=>["#"+x.saleSerial,safe(s.staff.find(e=>e.id===x.staffId)?.name||"Unknown"),safe(date(x.updatedAt||x.at))]);
  const unpaid=s.payroll.filter(x=>payrollOutstanding(s,x.id)>0);
  const settlement=!unpaid.length?foot("No outstanding salary payments. Record payroll first."):'<form data-form="payrollPayment" class="form-grid">'+
    select("Employee / salary month","payrollId",unpaid.map(x=>[x.id,(s.staff.find(e=>e.id===x.staffId)?.name||"Employee")+" · "+x.month+" · "+amountText(payrollOutstanding(s,x.id))+" due"]))+
@@ -402,6 +458,8 @@ function staff() {
  const installmentRows=s.payrollPayments.slice(0,40).map(x=>[safe(date(x.at)),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.amount),safe(x.account),safe(x.reference||"—")]);
  return '<div class="two">'+box("New employee",add)+box("Attendance",attend)+'</div>'+
    box("Staff directory",rows(["Name","Role","Phone","Monthly salary","Status"],rowsStaff))+
+   box("Attribute POS invoices to staff",attribution,"Manual attribution of existing receipts only. Staff identification is not an authenticated cashier login.")+
+   box("Staff sales assignments",rows(["Invoice","Employee","Assigned on"],attributionRows))+
    '<div class="two">'+box("Payroll",payroll,"Monthly pay less deductions plus bonus; recorded payments also enter the cashbook once.")+
    box("Recent attendance",rows(["Date","Employee","Check in","Check out"],rowsAttendance))+'</div>'+
    '<div class="two">'+box("Pay outstanding salaries",settlement,"Supports partial salary payments. Each payment posts to the selected account exactly once.")+
@@ -432,22 +490,40 @@ function downloadReminders(){
 }
 
 function returns() {
-  const s=suite(), sale=sales.find(x=>x.id===selectedSale);
-  const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
-  const form=!sales.length?foot("Create a sale in POS before recording a return.") :
-    '<form class="form-grid" data-form="return">'+
-    select("Original invoice","saleId",sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]),selectedSale,'data-return-sale="1"')+
-    (available.length?select("Product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">All items on this invoice have already been returned.</p>')+
-    (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
-    (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
-    (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
-    (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
-    (available.length?field("Reason / note","reason","text","",'maxlength="120"'):"")+
-    (available.length?submit("Record invoice-linked return"):"")+'</form>';
-  return box("Sales return",form,"Checks the original receipt and prevents excess quantity or duplicate refunds. Refund recording does not send money through a payment provider.")+
-    box("Return history",rows(["Date","Invoice","Product","Quantity","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
-    foot("Original receipts remain immutable. Return adjustments appear in Business Suite reports; legacy POS analytics still show gross sales.");
+ const s=suite(),sale=sales.find(x=>x.id===selectedSale)||sales[0];
+ const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
+ const options=sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]);
+ const invoicePick=select("Original invoice","saleId",options,selectedSale,'data-return-sale="1"');
+ const form=!sales.length?foot("Create a sale in POS before recording a return.") :
+  '<form class="form-grid" data-form="return">'+invoicePick+
+  (available.length?select("Returned product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">Every item on this invoice has already been returned or exchanged.</p>')+
+  (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
+  (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
+  (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
+  (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
+  (available.length?field("Reason","reason","text","",'maxlength="120"'):"")+
+  (available.length?submit("Record invoice-linked return"):"")+'</form>';
+ const physical=shop.products.filter(x=>x.unit!=="service"&&x.unit!=="hour");
+ const exchange=!sale||!available.length||!physical.length?foot("Choose an invoice with returnable products and catalog replacement stock.") :
+  '<form data-form="exchange" class="form-grid">'+invoicePick+
+  select("Original product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"]))+
+  field("Returned quantity","returnQty","number",1,'min="0.001" step="0.001" required')+
+  select("Replacement product","replacementId",physical.map(x=>[x.id,x.name+" · "+amountText(x.price)]))+
+  field("Replacement quantity","newQty","number",1,'min="0.001" step="0.001" required')+
+  select("Returned item condition","restock",[["yes","Resellable, return to stock"],["no","Damaged, do not restock"]])+
+  select("Settlement account","account",ACCOUNTS.map(x=>[x,x]))+
+  field("Reason / reference","note","text","",'maxlength="160"')+
+  '<label class="field confirm-field"><span>Settlement confirmation</span><label class="check-row"><input type="checkbox" name="settled" value="yes" required> I have collected or refunded the price difference shown by the exchange confirmation.</label></label>'+
+  submit("Record exchange")+'</form>';
+ return box("Invoice-linked sales return",form,
+   "Refunds cannot exceed the original invoice or remaining returnable quantity. Refund disbursement must actually occur before recording.")+
+  box("Exchange against an invoice",exchange,
+   "Price difference is calculated using the original invoice's discount-adjusted item value and the current replacement selling price. Stock changes atomically.")+
+  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
+  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account)])))+
+  foot("Original POS receipts are immutable. The additional payment/refund is recorded separately; historical checkout totals are not rewritten.");
 }
+
 
 function labels(){
   const available=shop.products.filter(p=>p.sku&&p.sku.trim());
@@ -694,11 +770,26 @@ async function handleForm(form) {
   const type=form.dataset.form;
   const f=Object.fromEntries(new FormData(form).entries());
   let stockTouched=false;
+  if(type==="exchange"){
+    const receipt=sales.find(x=>x.id===f.saleId),original=receipt?.lines.find(x=>x.id===f.productId),replacement=shop.products.find(x=>x.id===f.replacementId);
+    if(!receipt||!original||!replacement)throw new Error("Select original and replacement products.");
+    const q=milli(f.returnQty,original.unit),n=milli(f.newQty,replacement.unit);
+    const oldAmount=Math.round(original.amount*q/original.qty*(receipt.subtotal>0?(receipt.subtotal-(receipt.discount||0))/receipt.subtotal:1));
+    const delta=Math.round(replacement.price*n/1000)-oldAmount;
+    if(!window.confirm("Exchange settlement: "+(delta>=0?"Collect ":"Refund ")+amountText(Math.abs(delta))+" via "+f.account+". Has this payment been completed?"))
+      throw new Error("Exchange cancelled. No stock was changed.");
+  }
   await mutateShop(shop.shop.id,(st,s)=>{
     if(type==="invoiceSettings") {
-      const address=String(f.address||"").trim(),phone=String(f.phone||"").trim(),footer=String(f.footer||"").trim();
-      if(address.length>120||phone.length>40||footer.length>150)throw new Error("Invoice branding text is too long.");
-      s.businessSettings={...s.businessSettings,address,phone,footer};
+      const fields={phone:50,address:160,branch:90,prefix:8,author:80,authorized:80,footer:180,notes:240};
+      const next={...s.businessSettings};
+      for(const [key,max] of Object.entries(fields)){
+        const v=String(f[key]||"").trim();
+        if(v.length>max)throw new Error("Invoice "+key+" exceeds "+max+" characters.");
+        next[key]=v;
+      }
+      if(next.prefix&&!/^[a-z0-9-]{1,8}$/i.test(next.prefix))throw new Error("Invoice prefix must be letters, digits or hyphen.");
+      s.businessSettings=next;
     } else if(type==="supplier") {
       const name=requireName(f.name,"Supplier name");
       if (s.suppliers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Supplier already exists.");
@@ -732,6 +823,9 @@ async function handleForm(form) {
       recordCashClose(s,sales,f);
     } else if(type==="staff") {
       recordStaff(s,f);
+    } else if(type==="salesAttribution") {
+      const receipt=sales.find(x=>x.id===f.saleId);
+      assignSaleToStaff(s,receipt,f.staffId);
     } else if(type==="attendance") {
       if(f.action==="in")checkStaffIn(s,f.staffId,f.date);
       else if(f.action==="out")checkStaffOut(s,f.staffId,f.date);
@@ -750,6 +844,14 @@ async function handleForm(form) {
       if(!["expense","income"].includes(f.kind)) throw new Error("Invalid entry.");
       if(!["Cash","Bank","bKash","Nagad","Card"].includes(f.account)) throw new Error("Invalid account.");
       s.cashbook.unshift({id:makeId(),at:Date.now(),kind:f.kind,account:f.account,category:requireName(f.category,"Category"),amount:requirePositiveAmount(f.amount),note:String(f.note||"").slice(0,160)});
+    } else if(type==="exchange") {
+      const receipt=sales.find(x=>x.id===f.saleId);
+      if(!receipt)throw new Error("Original exchange invoice not found.");
+      const original=receipt.lines.find(x=>x.id===f.productId);
+      const replacement=st.products.find(x=>x.id===f.replacementId);
+      if(!original||!replacement)throw new Error("Select valid original and replacement items.");
+      recordExchange(st,s,receipt,{...f,settled:f.settled==="yes",restock:f.restock==="yes"});
+      stockTouched=true;
     } else if(type==="return") {
       const receipt=sales.find(x=>x.id===f.saleId);
       if(!receipt) throw new Error("Original receipt was not found.");
@@ -781,14 +883,15 @@ app.addEventListener("click",async event=>{
   if(action==="go-home"){window.location.assign("/");return;}
   if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
+  if(action==="invoice-preview"){invoicePopup=true;invoicePrinting=false;render();return;}
+  if(action==="invoice-preview-close"){invoicePopup=false;invoicePrinting=false;render();return;}
   if(action==="invoice-print"){
     try{
-      const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
-      if(!receipt)throw new Error("Select an invoice.");
-      const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
-      printInvoice(shop.shop,receipt,suite().businessSettings,refund);
-      error="";
-    }catch(e){error=e.message||String(e);render();}
+      printSelectedInvoice();
+      invoicePrinting=true;error="";
+      // Animation shows print intent only; no claim of physical printer success.
+      render();
+    }catch(e){invoicePrinting=false;error=e.message||String(e);render();}
     return;
   }
   if(action==="invoice-png"){
@@ -823,6 +926,23 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-invoice-template]')){invoiceTemplate=event.target.value;invoicePrinting=false;render();return;}
+  if(event.target.matches('input[data-invoice-logo]')){
+    const file=event.target.files?.[0];
+    if(!file)return;
+    if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>180*1024){error="Select PNG, JPG or WebP under 180 KB.";render();return;}
+    try{
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result||""));
+        reader.onerror=()=>reject(new Error("Unable to read image."));
+        reader.readAsDataURL(file);
+      });
+      await mutateShop(shop.shop.id,(st,s)=>{s.businessSettings={...s.businessSettings,logoDataUrl:data};});
+      flash="Business logo saved. Download a full business backup.";error="";
+      await load();
+    }catch(e){error=e.message||String(e);}render();return;
+  }
   if(event.target.matches('select[data-invoice-select]')){selectedSale=event.target.value;render();return;}
   if(event.target.matches('select[data-online-product]')){
     const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');

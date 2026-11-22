@@ -1,0 +1,80 @@
+/* OarkieOS invoice references: rigorous monochrome A4 and thermal printing */
+*{box-sizing:border-box}
+.oarkie-print{background:#fff!important;color:#111!important;font-family:Arial,"Noto Sans Bengali",sans-serif;line-height:1.45;font-size:12px;box-shadow:none}
+.a4-document{width:190mm;min-height:272mm;padding:6mm;display:flex;flex-direction:column;margin:auto}
+.a4-head{display:flex;justify-content:space-between;gap:8mm;border-bottom:2px solid #111;padding-bottom:6mm;align-items:flex-start}
+.a4-head h1{font-size:24px;margin:0;white-space:nowrap;text-align:right;font-weight:850;letter-spacing:.03em;color:#111}
+.print-brand{display:flex;align-items:center;gap:5mm;min-width:0}
+.print-brand img,.brand-letter{width:25mm;height:25mm;object-fit:contain;flex:none}
+.brand-letter{border:2px solid #111;display:grid;place-items:center;font-size:36px;font-weight:850;border-radius:3mm}
+.brand-details h2{margin:0 0 2mm;font-size:17px;overflow-wrap:anywhere}
+.brand-details p{margin:1mm 0;color:#555;font-size:12px}
+.document-details{display:grid;grid-template-columns:1.3fr 1fr .8fr;min-height:40mm;border:1px solid #aaa;border-radius:5px;margin:6mm 0;overflow:hidden}
+.document-details>div{padding:4mm;min-width:0}
+.document-details>div+div{border-left:1px solid #ddd}
+.document-details h3{font-size:12px;margin:0 0 3mm;font-weight:850;color:#111}
+.document-details p{margin:1.5mm 0;overflow-wrap:anywhere}
+.document-number{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.barcode{width:100%;min-width:0}
+.barcode svg{width:100%;height:15mm;display:block}
+.document-number>b{font-size:11px;letter-spacing:1.5px}
+.invoice-items{width:100%;border-collapse:collapse;table-layout:fixed;color:#111}
+.invoice-items th{background:#111!important;color:#fff!important;padding:3mm 2mm;text-align:left;font-size:11px}
+.invoice-items td{padding:3mm 2mm;border-bottom:1px solid #ddd;vertical-align:top;word-break:break-word}
+.invoice-items td:first-child,.invoice-items th:first-child{width:6%}
+.invoice-items th:nth-child(3),.invoice-items td:nth-child(3){width:15%;text-align:right}
+.invoice-items th:nth-child(4),.invoice-items td:nth-child(4){width:17%;text-align:right}
+.invoice-items th:nth-child(5),.invoice-items td:nth-child(5){width:19%;text-align:right}
+.invoice-items small{display:block;color:#999;margin-top:1mm}
+.totals-body{display:grid;grid-template-columns:1.2fr 1fr;gap:10mm;margin-top:7mm}
+.totals-body p{margin:2mm 0}
+.notes{border:1px solid #ddd;background:#f8f8f8!important;padding:3mm;margin-top:5mm;min-height:27mm}
+.notes b{display:block;border-bottom:1px solid #ddd;padding-bottom:2mm}
+.notes p{white-space:pre-wrap}
+.amounts{margin:8mm 0 0 auto;width:40%}
+.totals-body .amounts{margin:0;width:100%}
+.amounts>div{display:flex;gap:4mm;justify-content:space-between;border-bottom:1px solid #e5e5e5;padding:2mm}
+.amounts span{color:#666}
+.amount-highlight{background:#ededed!important;color:#111!important;font-size:15px;border-radius:3px}
+.doc-signatures{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:10mm;padding:25mm 0 8mm;text-align:center}
+.doc-signatures>div{border-top:1.5px solid #111;padding-top:2mm}
+.doc-signatures b,.doc-signatures span{display:block}
+.doc-footer{border-top:1px solid #ddd;text-align:center;color:#888;padding:3mm}
+.doc-footer span{display:block;margin-top:1mm}
+.thermal-receipt{margin:auto;padding:2mm;font-size:12px;max-width:100%}
+.thermal-receipt.thermal58{width:58mm}
+.thermal-receipt.thermal80{width:80mm}
+.thermal-brand .print-brand{display:flex;flex-direction:column;gap:2mm;text-align:center}
+.thermal-brand .brand-details h2{font-size:19px}
+.thermal-brand .brand-letter,.thermal-brand img{width:22mm;height:22mm}
+.dash{border-top:1px dashed #111;margin:5mm 0}
+.thermal-receipt>h3,.thermal-receipt>h2{text-align:center;margin:4mm 0;letter-spacing:.09em}
+.thermal-receipt>h2{font-size:19px}
+.thermal-facts>div,.thermal-row{display:flex;justify-content:space-between;gap:3mm;margin:2mm 0}
+.thermal-customer{border:1px solid #111;padding:3mm}
+.thermal-customer p{margin:2mm 0 0}
+.thermal-head{display:grid;grid-template-columns:1fr auto auto;gap:4mm;border-bottom:2px solid #111;padding:4mm 0 2mm}
+.thermal-item{border-bottom:1px dotted #aaa;padding:2.5mm 0}
+.thermal-item>div{display:flex;justify-content:space-between;gap:2mm}
+.thermal-item small{color:#666}
+.thermal-grand{border-top:2px solid #111;display:flex;justify-content:space-between;padding:3mm 0;font-size:18px;margin-top:4mm}
+.thermal-payment{border:1px solid #111;padding:3mm;margin:3mm 0}
+.thermal-payment>b{display:block;margin-bottom:2mm}
+.thermal-receipt>.barcode{margin:5mm 0}
+.thermal-footer{text-align:center;margin:3mm 0}
+@media print{
+ html,body{background:#fff!important;margin:0!important;padding:0!important}
+ .oarkie-print{break-inside:auto;box-shadow:none!important}
+ .invoice-items thead{display:table-header-group}
+ .invoice-items tr,.thermal-item{break-inside:avoid}
+ .a4-document{min-height:initial;width:100%;padding:0}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+
+/* Reference: logo isolated left, invoice/challan heading + merchant details right */
+.a4-head .a4-logo-holder{width:30mm;flex:none;display:flex;align-items:center;justify-content:flex-start}
+.a4-head .a4-logo{height:27mm;width:27mm;object-fit:contain}
+.a4-head .a4-company{text-align:right;max-width:75%;margin-left:auto}
+.a4-head .a4-company h1{margin:0 0 2.5mm;font-size:25px;font-weight:850;letter-spacing:.03em}
+.a4-head .a4-company h2{margin:0;font-size:18px;font-weight:800}
+.a4-head .a4-company p{margin:1mm 0;font-size:12px;color:#555}

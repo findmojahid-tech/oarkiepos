@@ -1,0 +1,61 @@
+/* OarkieOS 3.2 monochrome visual system — neutral UI, no brand color accents. */
+:host{--ink:#111;--dark:#202020;--line:#e4e4e4;--muted:#747474}
+.suite,:host(.workspace-mode),:host(.workspace-mode) .main-area{background:#f7f7f7!important;color:#171717!important}
+.suite-header,.sidebar,.panel,.metric,.trend,.action-center,.reports-summary>div,.no-shop .onboarding-grid>div{background:#fff!important;border-color:#e5e5e5!important}
+.brand-icon,.welcome-icon{background:#111!important;color:#fff!important}
+.brand em,.page-heading small,.metric strong,.action-head h3,.panel-heading h3{color:#111!important}
+.nav-item{color:#555!important}
+.nav-item.active,:host(.workspace-mode) .nav-item.active{background:#eee!important;color:#111!important;box-shadow:inset 3px 0 0 #111!important}
+.nav-item:hover,.attention-item:hover{background:#f0f0f0!important}
+.status-chip,.order-chip,.order-chip.delivered,.order-chip.shipped,.order-chip.confirmed,.order-chip.packed,.order-chip.rto,.order-chip.cancelled{background:#eee!important;border-color:#ddd!important;color:#333!important}
+button.primary,.launcher-button{background:#111!important;color:#fff!important;border-color:#111!important}
+button.primary:hover,.launcher-button:hover{background:#303030!important}
+button.secondary{background:#fff!important;color:#111!important;border-color:#ccc!important}
+button.secondary:hover{background:#f2f2f2!important}
+button.quiet{color:#333!important;border-color:#ddd!important}
+.field input:focus,.field select:focus{border-color:#555!important;box-shadow:0 0 0 3px #ddd!important}
+.field input,.field select{background:#fff!important;border-color:#ddd!important;color:#111!important}
+.mode,.nav-help,.backup-help,.action-center,.attention-item{background:#f6f6f6!important;border-color:#e0e0e0!important}
+.banner,.banner.reload,.banner.danger{background:#f2f2f2!important;border-color:#d6d6d6!important;color:#222!important}
+.trend svg path:first-child{fill:#eee!important}
+.trend svg path:nth-child(2){stroke:#111!important}
+.trend svg circle{fill:#111!important}
+.reports-summary .reports-number,.attention-item em,.action-head h3,.invoice-top h2{color:#111!important}
+.invoice-reference-stage{padding:22px 14px;background:#ececec;border:1px solid #d8d8d8;border-radius:16px;overflow:auto;margin:16px 0 22px;max-height:860px}
+.invoice-reference-paper{margin:0 auto;width:max-content;max-width:none;box-shadow:0 15px 40px #0002;background:#fff}
+.invoice-branding .invoice-logo-field{grid-column:1 / -1}
+.invoice-logo-field input{padding:12px!important;border-style:dashed!important}
+.invoice-toolbar{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:13px 0}
+.invoice-toolbar .field{width:220px}
+.invoice-print-modal .invoice-modal-controls .field{width:240px}
+.invoice-modal-scrim{position:fixed;inset:0;z-index:2147482500;background:rgba(0,0,0,.65);display:grid;place-items:center;padding:14px}
+.invoice-print-modal{width:min(1120px,100%);max-height:96dvh;display:flex;flex-direction:column;overflow:hidden;border-radius:18px;background:#f6f6f6;color:#111;border:1px solid #d6d6d6;box-shadow:0 32px 90px #0006}
+.invoice-modal-header{display:flex;align-items:center;justify-content:space-between;padding:17px 22px;background:#fff;border-bottom:1px solid #dedede}
+.invoice-modal-header strong{font-size:18px;display:block}
+.invoice-modal-header span{font-size:11px;color:#888;display:block;margin-top:5px}
+.invoice-modal-controls{background:#fff;display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:12px 22px;border-bottom:1px solid #eee}
+.invoice-modal-controls button{min-height:38px}
+.invoice-modal-document{overflow:auto;padding:20px;display:flex;align-items:flex-start;justify-content:safe center;background:#e9e9e9}
+.invoice-modal-document .oarkie-print{flex:none;box-shadow:0 14px 36px #0002}
+.printer-animation{height:145px;flex:none;position:relative;overflow:hidden;background:linear-gradient(#fafafa,#f1f1f1);border-bottom:1px solid #ddd;text-align:center}
+.printer-animation .printer-body{position:relative;margin:24px auto 0;height:54px;width:188px;border:2px solid #333;border-radius:11px 11px 6px 6px;background:#303030;box-shadow:0 9px 20px #0003;z-index:2}
+.printer-animation .printer-body::before{content:"";position:absolute;left:14px;right:14px;top:-7px;height:7px;border-radius:5px 5px 0 0;background:#777}
+.printer-animation .printer-light{position:absolute;top:14px;right:16px;width:9px;height:9px;border-radius:50%;background:#eee}
+.printer-animation .printer-slot{position:absolute;bottom:5px;left:15px;right:15px;height:7px;border-radius:3px;background:#090909}
+.printer-animation .printer-paper{position:absolute;left:calc(50% - 61px);top:72px;width:122px;height:90px;background:#fff;border:1px solid #999;z-index:1;padding:9px;font-size:9px;font-weight:900;text-align:center;box-shadow:0 5px 12px #0002}
+.printer-paper i{display:block;height:2px;background:#aaa;margin:7px auto;width:88%}.printer-paper i:nth-of-type(2){width:60%}.printer-paper i:nth-of-type(3){width:75%}
+.printer-animation.printing .printer-paper{animation:oarkie-paper-out 1.9s ease-out infinite}
+.printer-animation p{position:absolute;bottom:5px;left:0;right:0;font-size:10px;color:#555;margin:0;z-index:3;background:#f1f1f1d9}
+@keyframes oarkie-paper-out{0%{transform:translateY(-54px)}65%,100%{transform:translateY(0)}}
+@media(max-width:760px){
+ .invoice-reference-stage{padding:10px;max-height:650px}
+ .invoice-print-modal{height:96dvh}
+ .invoice-modal-header,.invoice-modal-controls{padding:11px 12px}
+ .invoice-modal-controls .field{width:100%}
+ .printer-animation{height:110px}
+ .printer-animation .printer-body{margin-top:8px;transform:scale(.8)}
+ .printer-animation .printer-paper{top:49px;transform-origin:top}
+ .invoice-modal-document{padding:8px;justify-content:flex-start}
+ .invoice-toolbar .field{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.printer-animation.printing .printer-paper{animation:none!important}}

@@ -1,0 +1,18 @@
+/* OarkieOS Counter monochrome theme; original POS logic unchanged. */
+:root{--ink:#181818!important;--muted:#666!important;--soft:#f6f6f6!important;--line:#e1e1e1!important;--paper:#fff!important;--lime:#eee!important;--accent:#111!important;--shade:0 1px 2px #00000008,0 7px 20px #00000008!important}
+body{background:#fafafa!important;color:#111!important}
+.rail{background:#151515!important}
+.brand-mark{background:#f0f0f0!important;box-shadow:none!important}
+.product-card,.panel,.tile,.cart-panel,.card{border-color:#e5e5e5!important}
+.product-card:hover:enabled{border-color:#999!important;box-shadow:0 10px 25px #00000014!important}
+.product-card.in-cart{border-color:#333!important;box-shadow:inset 0 0 0 1px #333!important}
+:where(button,input,select,textarea):focus-visible{outline-color:#222!important}
+:where(button).primary,:where(button).button-primary{background:#111!important;color:#fff!important}
+.invoice-sheet{color:#111!important;background:#fff!important}
+.invoice-sheet th,.invoice-sheet td{border-color:#ddd!important}
+.invoice-sheet .invoice-grand{color:#111!important}
+
+.pos-invoice-shortcut{position:fixed;z-index:2147480900;right:20px;bottom:87px;background:#111!important;color:#fff!important;display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 16px;border-radius:999px;box-shadow:0 7px 24px #0004;font-weight:750;font-size:13px;text-decoration:none!important}
+.pos-invoice-shortcut:hover{background:#333!important}
+.pos-invoice-shortcut:focus-visible{outline:3px solid #999;outline-offset:3px}
+@media(max-width:760px){.pos-invoice-shortcut{right:10px;bottom:150px;padding:9px 11px;font-size:11px}}

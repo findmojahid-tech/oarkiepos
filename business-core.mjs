@@ -19,7 +19,9 @@ export const blankSuite = () => ({
   customerLedger: [],
   cashbook: [],
   returns: [],
+  exchanges: [],
   staff: [],
+  salesAttribution: [],
   attendance: [],
   payroll: [],
   payrollPayments: [],
@@ -73,7 +75,8 @@ export function saleRefund(s, saleId) {
 }
 export function returnableQty(s, sale, productId) {
   const original = sale.lines.filter(x => x.id === productId).reduce((a, x) => a + x.qty, 0);
-  const used = s.returns.filter(x => x.saleId === sale.id && x.productId === productId).reduce((a, x) => a + x.qty, 0);
+  const used = s.returns.filter(x => x.saleId === sale.id && x.productId === productId).reduce((a, x) => a + x.qty, 0)
+    + (s.exchanges||[]).filter(x => x.saleId === sale.id && x.productId === productId).reduce((a,x)=>a+x.returnQty,0);
   return Math.max(0, original - used);
 }
 export function summarize(state, sales) {
@@ -230,6 +233,44 @@ export function recordReturn(state, suite, sale, details) {
   return entry;
 }
 
+/**
+ * Invoice-linked exchange. Fully settled at the moment of recording, not
+ * a new sale or an edit of an immutable original invoice.
+ * Money delta: positive = additional collection; negative = refund.
+ * Source inventory and replacement stock change atomically via mutateShop.
+ */
+export function recordExchange(state,suite,sale,d) {
+ const original=sale.lines.find(l=>l.id===d.productId);
+ if(!original)throw new Error("Select a product from the original invoice.");
+ const replacement=requireProduct(state,d.replacementId);
+ if(!replacement||["service","hour"].includes(replacement.unit))throw new Error("Choose a stockable replacement product.");
+ if(original.id===replacement.id)throw new Error("Choose a different replacement product.");
+ const returnQty=milli(d.returnQty,original.unit);
+ const newQty=milli(d.newQty,replacement.unit);
+ if(returnQty>returnableQty(suite,sale,original.id))throw new Error("Exchange quantity exceeds available invoice quantity.");
+ if(replacement.stock!==null && replacement.stock<newQty)throw new Error("Insufficient replacement stock.");
+ const originalProduct=state.products.find(x=>x.id===original.id);
+ const restock=d.restock!==false;
+ if(restock && (!originalProduct||originalProduct.stock===null))throw new Error("Original item cannot be restocked. Select damaged/no restock.");
+ if(restock&&originalProduct.stock+returnQty>999999999)throw new Error("Restocking would exceed capacity.");
+ const ratio=Number(sale.subtotal)>0 ? Math.min(1,(Number(sale.subtotal)-Number(sale.discount||0))/Number(sale.subtotal)) : 1;
+ const oldValue=Math.round(original.amount*returnQty/original.qty*ratio);
+ const newValue=Math.round(replacement.price*newQty/1000);
+ const difference=newValue-oldValue;
+ const account=String(d.account||"Cash");
+ if(!ACCOUNTS.includes(account))throw new Error("Invalid settlement account.");
+ // Operator confirms the delta is fully collected or refunded externally.
+ if(!d.settled)throw new Error("Confirm the additional payment/refund is already settled before recording.");
+ if(restock)originalProduct.stock+=returnQty;
+ if(replacement.stock!==null)replacement.stock-=newQty;
+ const entry={id:makeId(),saleId:sale.id,saleSerial:sale.serial,at:Date.now(),
+   productId:original.id,productName:original.name,returnQty,restock,
+   replacementId:replacement.id,replacementName:replacement.name,newQty,
+   oldValue,newValue,difference,account,note:String(d.note||"").slice(0,160)};
+ suite.exchanges.unshift(entry);
+ return entry;
+}
+
 export function recordPurchaseReturn(state, suite, purchaseId, quantity, reason = "") {
   const purchase=suite.purchases.find(x=>x.id===purchaseId);
   if (!purchase) throw new Error("Purchase record not found.");
@@ -383,11 +424,12 @@ export function accountMovement(suite,sales,account){
     - suite.purchases.filter(x=>norm(x.method||"Cash")===norm(account)).reduce((sum,x)=>sum-x.paid,0);
   const collections=suite.customerLedger.filter(x=>x.kind==="collection"&&norm(x.account||"Cash")===norm(account)).reduce((sum,x)=>sum+x.amount,0);
   const refunds=suite.returns.filter(x=>norm(x.refundAccount||"Cash")===norm(account)).reduce((sum,x)=>sum-x.refund,0);
+  const exchanges=(suite.exchanges||[]).filter(x=>norm(x.account||"Cash")===norm(account)).reduce((sum,x)=>sum+x.difference,0);
   const onlinePaid=suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&norm(x.account||"bKash")===norm(account)&&x.status!=="Cancelled").reduce((sum,x)=>sum+x.paid,0);
   const cod=suite.codSettlements.filter(x=>norm(x.account||"Bank")===norm(account)).reduce((sum,x)=>sum+x.net,0);
   const transfers=suite.transfers.reduce((sum,x)=>sum+(x.to===account?x.amount:0)-(x.from===account?x.amount:0),0);
   const opening=Number(suite.accountOpening?.[account]||0);
-  return {opening,sold,other,supplier,collections,refunds,onlinePaid,cod,transfers,recorded:opening+sold+other+supplier+collections+refunds+onlinePaid+cod+transfers};
+  return {opening,sold,other,supplier,collections,refunds,exchanges,onlinePaid,cod,transfers,recorded:opening+sold+other+supplier+collections+refunds+exchanges+onlinePaid+cod+transfers};
 }
 
 
@@ -492,14 +534,15 @@ export function cashMovementsForDay(suite, sales, date) {
  const supplierPurchases=sum(suite.purchases.filter(x=>(x.method||"Cash")==="Cash"),x=>x.paid);
  const supplierSettlements=sum(suite.supplierPayments.filter(x=>x.method==="Cash"),x=>x.amount);
  const refunds=sum(suite.returns.filter(x=>(x.refundAccount||"Cash")==="Cash"),x=>x.refund);
+ const exchanges=sum((suite.exchanges||[]).filter(x=>(x.account||"Cash")==="Cash"),x=>x.difference);
  const collections=sum(suite.customerLedger.filter(x=>x.kind==="collection"&&(x.account||"Cash")==="Cash"),x=>x.amount);
  const onlinePrepaid=sum(suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&x.status!=="Cancelled"&&x.account==="Cash"),x=>x.paid);
  const cod=sum(suite.codSettlements.filter(x=>x.account==="Cash"),x=>x.net);
  const transferIn=sum(suite.transfers.filter(x=>x.to==="Cash"),x=>x.amount);
  const transferOut=sum(suite.transfers.filter(x=>x.from==="Cash"),x=>x.amount);
- const net=saleCash+income+collections+onlinePrepaid+cod+transferIn-
+ const net=saleCash+income+collections+onlinePrepaid+cod+transferIn+exchanges-
    expenses-supplierPurchases-supplierSettlements-refunds-transferOut;
- return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,collections,onlinePrepaid,cod,transferIn,transferOut,net};
+ return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,exchanges,collections,onlinePrepaid,cod,transferIn,transferOut,net};
 }
 export function recordCashClose(suite,sales,details) {
  const date=toDay(details.date);
@@ -514,4 +557,17 @@ export function recordCashClose(suite,sales,details) {
    note:String(details.note||"").slice(0,240)};
  suite.cashClosings.unshift(entry);
  return entry;
+}
+
+/* Manual employee attribution of an immutable saved POS sale; this does not
+ * authenticate the cashier. Server-enforced role controls require a backend. */
+export function assignSaleToStaff(suite,sale,staffId) {
+ if(!sale||!sale.id||!Array.isArray(sale.lines))throw new Error("Select a saved invoice.");
+ const employee=suite.staff.find(x=>x.id===staffId);
+ if(!employee||!employee.active)throw new Error("Choose an active employee.");
+ const exists=suite.salesAttribution.find(x=>x.saleId===sale.id);
+ if(exists){exists.staffId=employee.id;exists.updatedAt=Date.now();return exists;}
+ const record={id:makeId(),saleId:sale.id,saleSerial:sale.serial,staffId:employee.id,at:Date.now()};
+ suite.salesAttribution.unshift(record);
+ return record;
 }

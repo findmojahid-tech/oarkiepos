@@ -4,7 +4,7 @@ import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
   recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
-  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
+  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod, recordExchange, assignSaleToStaff,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose, dayKey
 } from "../business-core.mjs";
 
@@ -236,4 +236,42 @@ test("cash closing rejects invalid calendar dates and negative cash",()=>{
  assert.throws(()=>recordCashClose(s,[],{date:"2026-02-31",opening:100,counted:100}),/Invalid/);
  assert.throws(()=>recordCashClose(s,[],{date:dayKey(Date.now()),opening:-100,counted:100}),/valid amount/);
  assert.equal(s.cashClosings.length,0);
+});
+
+test("invoice exchange atomically moves source and replacement stock",()=>{
+ const x=fixture();
+ const newId="99999999-9999-4999-8999-999999999999";
+ x.state.products.push({id:newId,name:"Replacement",sku:"R002",unit:"each",price:65000,stock:2000});
+ const ex=recordExchange(x.state,x.suite,x.sale,{productId:x.productId,replacementId:newId,returnQty:1,newQty:1,account:"Cash",settled:true,restock:true});
+ assert.equal(ex.oldValue,50000);
+ assert.equal(ex.newValue,65000);
+ assert.equal(ex.difference,15000);
+ assert.equal(x.state.products[0].stock,4000);
+ assert.equal(x.state.products[1].stock,1000);
+ assert.equal(returnableQty(x.suite,x.sale,x.productId),1000);
+ assert.equal(accountMovement(x.suite,[],"Cash").recorded,15000);
+});
+test("duplicate or invalid exchanges never affect stock",()=>{
+ const x=fixture(),newId="99999999-9999-4999-8999-999999999999";
+ x.state.products.push({id:newId,name:"Replacement",sku:"R002",unit:"each",price:65000,stock:1000});
+ assert.throws(()=>recordExchange(x.state,x.suite,x.sale,{productId:x.productId,replacementId:newId,returnQty:2,newQty:2,account:"Cash",settled:true}),/Insufficient/);
+ assert.throws(()=>recordExchange(x.state,x.suite,x.sale,{productId:x.productId,replacementId:newId,returnQty:1,newQty:1,account:"Cash",settled:false}),/Confirm/);
+ assert.equal(x.state.products[0].stock,3000);
+ assert.equal(x.state.products[1].stock,1000);
+ assert.equal(x.suite.exchanges.length,0);
+});
+
+test("manual staff invoice attribution is linked by original sale id and reassigns safely",()=>{
+ const x=fixture();const first=x.suite.staff[0]||{id:"staff-first",name:"First Staff",active:true};
+ x.suite.staff.push(first);
+ const r=assignSaleToStaff(x.suite,x.sale,first.id);
+ assert.equal(r.saleId,x.sale.id);
+ assert.equal(r.staffId,first.id);
+ assert.equal(x.suite.salesAttribution.length,1);
+ const another={id:"staff-second",name:"Second Staff",active:true};
+ x.suite.staff.push(another);
+ assignSaleToStaff(x.suite,x.sale,another.id);
+ assert.equal(x.suite.salesAttribution.length,1);
+ assert.equal(x.suite.salesAttribution[0].staffId,another.id);
+ assert.throws(()=>assignSaleToStaff(x.suite,x.sale,"missing"),/active employee/);
 });
