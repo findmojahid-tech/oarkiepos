@@ -1,6 +1,6 @@
 # OarkieOS Business Workspace
 
-**Version 3.1.0 beta — Retail POS + offline business management**
+**Version 3.2.0 beta — Retail POS + offline business management**
 
 **Public website:** https://oarkieos.vercel.app/  
 **Private GitHub:** https://github.com/findmojahid-tech/oarkiepos
@@ -28,7 +28,7 @@ These routes share the **same browser origin and IndexedDB database**. A POS che
 - **HR (offline only):** staff directory, check-in/out attendance, monthly payroll and posted salary payments.
 - **Reminders:** draft due SMS on a compatible device and export a due reminder CSV to an approved gateway. Sending SMS automatically is *not* implemented.
 - **Invoices:** additional branded Invoice Studio preview, A4 print, high-resolution PNG image export, native image sharing where supported and editable business address/phone/footer.
-- **Reports:** 77 actual-record-based report definitions covering sales, product/category revenue, inventory, expiries, purchases, customer/supplier balances, finance, staff, returns, online delivery and estimated profit. Search, date-filtered views when date columns exist, print, Excel-compatible CSV and PNG exports. Reports with no data show no records rather than fabricated values.
+- **Reports:** 83 actual-record-based report definitions covering sales, product/category revenue, inventory, expiries, purchases, customer/supplier balances, finance, staff, returns, online delivery and estimated profit. Search, date-filtered views when date columns exist, print, Excel-compatible CSV and PNG exports. Reports with no data show no records rather than fabricated values.
 - **Mobile PWA beta:** web app manifest, installable interface and static asset service worker for offline use, subject to device compatibility.
 
 ## Data protection
@@ -55,7 +55,23 @@ This version is a tested beta, **not a fully validated commercial SaaS**. See `d
 - **First-run restoration** works in a fresh browser without requiring manual business creation first, using the original Posora IndexedDB version 1 store/index layout.
 - **Salary installments** can settle outstanding payroll over multiple dated payments with auditable cashbook postings and overpayment prevention.
 - **Daily cash closing** records opening float, expected cash based on recorded same-day cash movements, physical cash counted and cash discrepancy. Once a day is closed, it cannot be closed twice.
-- **77 reports** now include payroll installments, daily cash closing and recorded cash movements. Reports display stored data and are not bank-certified.
+- **83 reports** now include payroll installments, daily cash closing and recorded cash movements. Reports display stored data and are not bank-certified.
 - **Cloud isolation draft** in cloud/schema-draft.sql uses Supabase RLS but is NOT deployed. Dedicated Supabase project selection and permission are required.
 
 Data is still local to the browser. Invoice printer/scanner hardware, multi-device sync, payment providers, and trusted staff authentication have NOT been verified or activated.
+
+## v3.2 — Monochrome invoices, advanced checkout and Excel reports
+
+- Strict black/white grayscale SaaS styling for Workspace and original POS controls. Product photography and uploaded logos keep original colors.
+- **Invoice Studio** uses screenshot-inspired layouts with the same structural hierarchy as the supplied examples, without duplicating their teal color: A4 sales invoice, A4 delivery challan, 58mm receipt, 80mm receipt and A4 returned-item memo. Real Code39 reference barcodes, logo, company/branch/contact, recipient, item/SKU/quantity tables, totals, signatures and print date. Browser print dialog is used for actual printing.
+- **Animated printer dialog** with paper format switcher, actual invoice preview, print, image export and native share where available.
+- Invoice branding settings support a business logo, branch, phone, address, prepared-by, authorized-by, remarks and footer. Settings are stored per local business and included in JSON backups.
+- **Invoice-linked product exchanges:** return quantity guards, replacement stock checks, restock/damage disposition and manually recorded positive/negative payment difference. No electronic refund is executed.
+- **Advanced Checkout:** same IndexedDB catalog and receipt numbering as the original POS. Supports scanned SKU quick add, item discount, invoice discount, retail/wholesale pricing, VAT percentage, shipping, split cash/bank/bKash/Nagad/card payments, cashier attribution and registered customer credit. Stock decrement, invoice and due ledger are one IndexedDB transaction.
+- **83 data-backed reports** including VAT/shipping/split payments, cashier profit estimate and exchange data; native offline XLSX spreadsheet export, CSV, print and PNG for report views.
+
+### Important v3.2 constraints
+
+The standalone **Posora-POS.html** file remains the prior single-file offline distribution; use the installable OarkieOS website/PWA for the modular v3.2 workspace. Existing legacy POS checkout and 58mm/80mm print styles remain reachable under /pos.html.
+
+No secure cloud login, backend-enforced per-staff access controls, true bulk SMS gateway, native mobile app, payment-provider settlement verification or verified courier APIs are claimed. These depend on dedicated credentials/infrastructure and release security checks. Hardware printer output requires real physical testing.
