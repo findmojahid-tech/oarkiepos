@@ -73,6 +73,10 @@ r("return-reason","Returns","Refunds by reason",["Reason","Returns","Refund BDT"
  c=>arows(group(c.suite.returns,x=>x.reason||"Unspecified",x=>x.refund)).rows),
 r("return-disposition","Returns","Restocked vs damaged returns",["Disposition","Returns","Refund BDT"],
  c=>arows(group(c.suite.returns,x=>x.restock?"Returned to stock":"Not restocked",x=>x.refund)).rows),
+r("exchange-register","Returns","Invoice-linked exchanges",["Date","Invoice","Returned product","Replacement","Credit BDT","Charge BDT","Net BDT","Account"],
+ c=>c.suite.exchanges.map(x=>[fmtDate(x.at),x.saleSerial,x.oldProductName,x.newProductName,money(x.oldCredit),money(x.newCharge),money(x.balance),x.account])),
+r("exchange-account","Returns","Exchange payment differences by account",["Account","Exchanges","Net BDT"],
+ c=>arows(group(c.suite.exchanges,x=>x.account,x=>x.balance)).rows),
 /* INVENTORY */
 r("inventory-all","Inventory","Complete stock snapshot",["SKU","Product","Category","Unit","Stock","Retail BDT","Wholesale BDT","Cost BDT"],
  c=>c.shop.products.map(p=>[p.sku,p.name,p.category,p.unit,p.stock===null?"Untracked":qty(p.stock),money(c.suite.catalog[p.id]?.retailPrice??p.price),money(c.suite.catalog[p.id]?.wholesalePrice??p.price),money(c.suite.catalog[p.id]?.cost||0)])),
@@ -158,6 +162,8 @@ r("staff-payroll-installments","Staff","Salary installment payments",["Date","Em
 /* PROFIT ESTIMATES */
 r("profit-products","Profit estimates","Estimated product gross profit",["Product","Gross revenue BDT","Est. COGS BDT","Est. margin BDT"],
  c=>{const map=new Map();for(const l of lineList(c.sales)){const rec=map.get(l.id)||{name:l.name,revenue:0,cost:0};rec.revenue+=l.amount;rec.cost+=Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000);map.set(l.id,rec);}return [...map.values()].sort((a,b)=>b.revenue-a.revenue).map(x=>[x.name,money(x.revenue),money(x.cost),money(x.revenue-x.cost)]);}),
+r("profit-staff","Profit estimates","Estimated gross margin by recorded cashier",["Cashier","Invoices","Est. gross margin BDT"],
+ c=>arows(group(c.sales,s=>s.cashier||"Unassigned",s=>s.total-s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows),
 r("profit-invoices","Profit estimates","Estimated invoice gross profit",["Invoice","Date","Sale BDT","Est. COGS BDT","Est. margin BDT"],
  c=>c.sales.map(s=>{const cost=s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0);return[s.serial,fmtDate(s.created),money(s.total),money(cost),money(s.total-cost)];})),
 r("profit-month","Profit estimates","Estimated margin by sales month",["Month","Sales","Estimated margin BDT"],
