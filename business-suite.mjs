@@ -757,6 +757,15 @@ async function handleForm(form) {
   const type=form.dataset.form;
   const f=Object.fromEntries(new FormData(form).entries());
   let stockTouched=false;
+  if(type==="exchange"){
+    const receipt=sales.find(x=>x.id===f.saleId),original=receipt?.lines.find(x=>x.id===f.productId),replacement=shop.products.find(x=>x.id===f.replacementId);
+    if(!receipt||!original||!replacement)throw new Error("Select original and replacement products.");
+    const q=milli(f.returnQty,original.unit),n=milli(f.newQty,replacement.unit);
+    const oldAmount=Math.round(original.amount*q/original.qty*(receipt.subtotal>0?(receipt.subtotal-(receipt.discount||0))/receipt.subtotal:1));
+    const delta=Math.round(replacement.price*n/1000)-oldAmount;
+    if(!window.confirm("Exchange settlement: "+(delta>=0?"Collect ":"Refund ")+amountText(Math.abs(delta))+" via "+f.account+". Has this payment been completed?"))
+      throw new Error("Exchange cancelled. No stock was changed.");
+  }
   await mutateShop(shop.shop.id,(st,s)=>{
     if(type==="invoiceSettings") {
       const fields={phone:50,address:160,branch:90,prefix:8,author:80,authorized:80,footer:180,notes:240};
@@ -825,13 +834,6 @@ async function handleForm(form) {
       const original=receipt.lines.find(x=>x.id===f.productId);
       const replacement=st.products.find(x=>x.id===f.replacementId);
       if(!original||!replacement)throw new Error("Select valid original and replacement items.");
-      const q=milli(f.returnQty,original.unit),n=milli(f.newQty,replacement.unit);
-      const rate=receipt.subtotal>0?(receipt.subtotal-(receipt.discount||0))/receipt.subtotal:1;
-      const oldAmount=Math.round(original.amount*q/original.qty*rate);
-      const newAmount=Math.round(replacement.price*n/1000);
-      const delta=newAmount-oldAmount;
-      if(!window.confirm("Exchange settlement: "+(delta>=0?"Collect ":"Refund ")+amountText(Math.abs(delta))+" in "+f.account+". Confirm this amount was actually settled?"))
-        throw new Error("Exchange cancelled. Nothing was changed.");
       recordExchange(st,s,receipt,{...f,settled:f.settled==="yes",restock:f.restock==="yes"});
       stockTouched=true;
     } else if(type==="return") {
