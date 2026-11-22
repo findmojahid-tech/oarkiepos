@@ -3,7 +3,8 @@ import {
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
-  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
+  ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
+  payrollOutstanding, recordPayrollPayment
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
@@ -375,13 +376,22 @@ function staff() {
    field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
    select("Paid from","account",ACCOUNTS.map(a=>[a,a]))+
    submit("Record payroll")+'</form>';
+ const unpaid=s.payroll.filter(x=>payrollOutstanding(s,x.id)>0);
+ const settlement=!unpaid.length?foot("No outstanding salary payments. Record payroll first."):'<form data-form="payrollPayment" class="form-grid">'+
+   select("Employee / salary month","payrollId",unpaid.map(x=>[x.id,(s.staff.find(e=>e.id===x.staffId)?.name||"Employee")+" · "+x.month+" · "+amountText(payrollOutstanding(s,x.id))+" due"]))+
+   field("Payment amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
+   select("Paid from account","account",ACCOUNTS.map(a=>[a,a]))+
+   field("Payment reference","reference","text","",'maxlength="160"')+submit("Record salary installment")+'</form>';
  const rowsStaff=s.staff.map(e=>[safe(e.name),safe(e.role),safe(e.phone||"—"),amountText(e.salary),e.active?"Active":"Inactive"]);
  const rowsAttendance=s.attendance.slice(0,45).map(x=>[safe(x.date),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),safe(date(x.checkIn)),x.checkOut?safe(date(x.checkOut)):"Checked in"]);
- const payrollRows=s.payroll.slice(0,40).map(x=>[safe(x.month),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.payable),amountText(x.paid),amountText(x.payable-x.paid)]);
+ const payrollRows=s.payroll.slice(0,40).map(x=>[safe(x.month),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.payable),amountText(x.payable-payrollOutstanding(s,x.id)),amountText(payrollOutstanding(s,x.id))]);
+ const installmentRows=s.payrollPayments.slice(0,40).map(x=>[safe(date(x.at)),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.amount),safe(x.account),safe(x.reference||"—")]);
  return '<div class="two">'+box("New employee",add)+box("Attendance",attend)+'</div>'+
    box("Staff directory",rows(["Name","Role","Phone","Monthly salary","Status"],rowsStaff))+
    '<div class="two">'+box("Payroll",payroll,"Monthly pay less deductions plus bonus; recorded payments also enter the cashbook once.")+
    box("Recent attendance",rows(["Date","Employee","Check in","Check out"],rowsAttendance))+'</div>'+
+   '<div class="two">'+box("Pay outstanding salaries",settlement,"Supports partial salary payments. Each payment posts to the selected account exactly once.")+
+   box("Salary installment history",rows(["Date","Employee","Amount","Account","Reference"],installmentRows))+'</div>'+
    box("Salary history",rows(["Month","Employee","Payable","Paid","Remaining"],payrollRows))+
    foot("These are local employee records, not real access-controlled user logins. Secure permissions need cloud authentication and server enforcement.");
 }
@@ -678,6 +688,8 @@ async function handleForm(form) {
       else throw new Error("Invalid attendance action.");
     } else if(type==="payroll") {
       recordPayroll(s,f);
+    } else if(type==="payrollPayment") {
+      recordPayrollPayment(s,f.payrollId,f);
     } else if(type==="customerLedger") {
       if(!s.customers.some(x=>x.id===f.customerId)) throw new Error("Customer missing.");
       if(!["due","collection"].includes(f.kind)) throw new Error("Invalid ledger entry.");
