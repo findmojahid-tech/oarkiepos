@@ -1,6 +1,6 @@
 # OarkieOS Business Workspace
 
-**Version 3.0.0 beta — Retail POS + offline business management**
+**Version 3.1.0 beta — Retail POS + offline business management**
 
 **Public website:** https://oarkieos.vercel.app/  
 **Private GitHub:** https://github.com/findmojahid-tech/oarkiepos
@@ -28,7 +28,7 @@ These routes share the **same browser origin and IndexedDB database**. A POS che
 - **HR (offline only):** staff directory, check-in/out attendance, monthly payroll and posted salary payments.
 - **Reminders:** draft due SMS on a compatible device and export a due reminder CSV to an approved gateway. Sending SMS automatically is *not* implemented.
 - **Invoices:** additional branded Invoice Studio preview, A4 print, high-resolution PNG image export, native image sharing where supported and editable business address/phone/footer.
-- **Reports:** 74 actual-record-based report definitions covering sales, product/category revenue, inventory, expiries, purchases, customer/supplier balances, finance, staff, returns, online delivery and estimated profit. Search, date-filtered views when date columns exist, print, Excel-compatible CSV and PNG exports. Reports with no data show no records rather than fabricated values.
+- **Reports:** 77 actual-record-based report definitions covering sales, product/category revenue, inventory, expiries, purchases, customer/supplier balances, finance, staff, returns, online delivery and estimated profit. Search, date-filtered views when date columns exist, print, Excel-compatible CSV and PNG exports. Reports with no data show no records rather than fabricated values.
 - **Mobile PWA beta:** web app manifest, installable interface and static asset service worker for offline use, subject to device compatibility.
 
 ## Data protection
@@ -48,3 +48,14 @@ Run `npm test` for syntax checks and deterministic accounting/stock/report/recei
 **Not yet implemented:** secure server-side user roles, account authentication, real cloud synchronization, native Android/iOS app, real bulk SMS gateway, live courier booking API, direct WooCommerce/Shopify connectors, verified bank statements, historical FIFO COGS, tax-certified accounting, automatic invoice exchange workflow and production-scale tenant billing.
 
 This version is a tested beta, **not a fully validated commercial SaaS**. See `docs/ROADMAP.md` for release gates.
+
+## v3.1 reliability updates
+
+- **Backup & restore** has its own workspace navigation entry. The full JSON export includes all local business records, and validated restore creates a completely NEW business without overwriting an existing one.
+- **First-run restoration** works in a fresh browser without requiring manual business creation first, using the original Posora IndexedDB version 1 store/index layout.
+- **Salary installments** can settle outstanding payroll over multiple dated payments with auditable cashbook postings and overpayment prevention.
+- **Daily cash closing** records opening float, expected cash based on recorded same-day cash movements, physical cash counted and cash discrepancy. Once a day is closed, it cannot be closed twice.
+- **77 reports** now include payroll installments, daily cash closing and recorded cash movements. Reports display stored data and are not bank-certified.
+- **Cloud isolation draft** in cloud/schema-draft.sql uses Supabase RLS but is NOT deployed. Dedicated Supabase project selection and permission are required.
+
+Data is still local to the browser. Invoice printer/scanner hardware, multi-device sync, payment providers, and trusted staff authentication have NOT been verified or activated.
