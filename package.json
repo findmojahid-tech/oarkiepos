@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Offline-first point-of-sale distribution and OarkieOS business suite",
   "scripts": {
-    "test": "node --check business-core.mjs && node --check business-backup.mjs && node --check business-reports.mjs && node --check invoice-render.mjs && node --check invoice-templates.mjs && node --check business-suite.mjs && node --check pos-nav.mjs && node --test tests/*.test.mjs",
+    "test": "node --check business-core.mjs && node --check business-backup.mjs && node --check business-reports.mjs && node --check invoice-render.mjs && node --check invoice-templates.mjs && node --check invoice-export.mjs && node --check business-suite.mjs && node --check pos-nav.mjs && node --test tests/*.test.mjs",
     "build": "npm test && node scripts/build-static.mjs"
   },
   "engines": {
