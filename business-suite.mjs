@@ -4,7 +4,7 @@ import {
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
-  payrollOutstanding, recordPayrollPayment
+  payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
@@ -350,11 +350,23 @@ function accounts() {
    field("Amount ৳","amount","number","","min=\"0.01\" step=\"0.01\" required")+
    field("Reference","note","text","",'maxlength="160"')+
    submit("Record transfer")+'</form>';
+ const today=bdDate(Date.now()),todayCash=cashMovementsForDay(s,sales,today);
+ const closingForm='<form data-form="cashClose" class="form-grid">'+
+   field("Closing date","date","date",today,'required')+
+   field("Opening cash ৳","opening","number",0,'min="0" step="0.01" required')+
+   field("Cash physically counted ৳","counted","number","","min=\"0\" step=\"0.01\" required")+
+   field("Notes / discrepancy reason","note","text","",'maxlength="240"')+
+   submit("Record end-of-day cash closing")+'</form>';
+ const closings=s.cashClosings.slice(0,50).map(x=>[safe(x.date),amountText(x.opening),amountText(x.expected),amountText(x.counted),
+   '<strong class="'+(x.variance===0?"":"variance-alert")+'">'+amountText(x.variance)+'</strong>']);
  const recent=s.transfers.map(x=>[safe(date(x.at)),safe(x.from),safe(x.to),amountText(x.amount)]);
  return box("Recorded account movements",
    rows(["Account","Opening","Recorded balance"],info),
    "Calculated from the selected business's recorded POS sales, supplier payments, due collections, manual income/expenses and transfers; not bank-verified.")+
    '<div class="two">'+box("Opening balances",opening)+box("Transfer between accounts",transfer)+'</div>'+
+   '<div class="two">'+box("End-of-day cash count",closingForm,
+    "Today’s recorded cash movements: "+amountText(todayCash.net)+". Enter your physical opening float and counted cash.")+
+    box("Cash closing history",rows(["Date","Opening","Expected","Counted","Variance"],closings))+'</div>'+
    box("Transfer history",rows(["Date","From","To","Amount"],recent))+
    foot("Card/MFS records are not payment settlement confirmation. Refunds remain in separate return records until manually paid and reconciled.");
 }
@@ -716,6 +728,8 @@ async function handleForm(form) {
       s.accountOpening[f.account]=cents(f.opening);
     } else if(type==="transfer") {
       recordTransfer(s,f);
+    } else if(type==="cashClose") {
+      recordCashClose(s,sales,f);
     } else if(type==="staff") {
       recordStaff(s,f);
     } else if(type==="attendance") {
