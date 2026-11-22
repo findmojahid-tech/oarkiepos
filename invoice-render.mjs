@@ -47,7 +47,13 @@ const barcode=id=>'<div class="print-barcode">'+code39Svg(id)+'</div>';
 export function invoiceMarkup(shop,sale,settings={},refund=0,options={}){
  if(!shop||!sale||!Array.isArray(sale.lines))throw new Error("Select a saved POS invoice.");
  const o=typeof options==="string"?{format:options}:options||{};
- const f=findFormat(o.format),m=getMeta(shop,sale,settings),lines=sale.lines;
+ const f=findFormat(o.format),m=getMeta(shop,sale,settings);
+ const returns=Array.isArray(o.returns)?o.returns.filter(x=>x.saleId===sale.id):[];
+ const lines=f.kind==="return"?returns.map(x=>{
+   const original=sale.lines.find(l=>l.id===x.productId)||{};
+   return {name:x.productName||original.name||"Returned item",sku:original.sku||"",
+     unit:original.unit||"each",qty:x.qty,price:original.price||0,amount:x.refund};
+ }):sale.lines;
  const returned=Number.isFinite(refund)?Math.max(0,refund):0;
  const quantity=qty(qtySum(lines));
  if(f.kind==="thermal"){
@@ -82,7 +88,8 @@ export function invoiceMarkup(shop,sale,settings={},refund=0,options={}){
     (challan?"":'<td>'+e(money(l.price))+'</td><td class="align-right">'+e(money(l.amount))+'</td>')+'</tr>').join("");
  const metaDetails=challan?labelValue("Date",m.date)+labelValue("Total Items",String(lines.length))+labelValue("Total Qty",quantity):
     labelValue("Date",m.date)+labelValue("Time",m.time)+labelValue("Created By",m.cashier)+labelValue("Sale Status",st(sale,"status","CONFIRMED"));
- const totals=challan?amountRow("Total Item(s)",String(lines.length))+amountRow("Total Quantity",quantity,true):
+ const totals=returnDoc?amountRow("Returned items",String(lines.length))+amountRow("Refund recorded",money(returned),true)+amountRow("Original invoice",m.number):
+    challan?amountRow("Total Item(s)",String(lines.length))+amountRow("Total Quantity",quantity,true):
     amountRow("Subtotal",money(sale.subtotal??sale.total))+
     (sale.discount?amountRow("Discount","− "+money(sale.discount)):"")+
     (sale.tax?amountRow("VAT",money(sale.tax)):"")+
@@ -121,16 +128,17 @@ export function printInvoice(shop,sale,settings={},refund=0,options={}){
  if(!win)throw new Error("Allow pop-ups to print this invoice.");
  const css="@page{size:"+(f.paper==="a4"?"A4; margin:10mm":f.paper+"mm auto; margin:0")+"}html,body{margin:0;padding:0;background:white}"+
     "@media print{.invoice-paper{box-shadow:none!important;border:0!important;margin:0!important}.print-a4{width:100%!important;min-height:270mm!important;padding:9mm!important}.print-thermal{width:"+f.paper+"mm!important;max-width:none!important}}";
- const markup=invoiceMarkup(shop,sale,settings,refund,{format:f.id});
+ const markup=invoiceMarkup(shop,sale,settings,refund,{format:f.id,returns:opts.returns});
  win.document.open();
  win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+e(f.label)+' '+e(invoiceNumber(sale))+'</title>'+
     '<link rel="stylesheet" href="/invoice-template.css"><style>'+css+'</style></head><body>'+markup+'</body></html>');
  win.document.close();
  win.focus();
- const doPrint=()=>win.setTimeout(()=>{try{win.print();}catch{}},350);
+ let scheduled=false;
+ const doPrint=()=>{if(scheduled)return;scheduled=true;win.setTimeout(()=>{try{win.print();}catch{}},350);};
  const link=win.document.querySelector('link[rel="stylesheet"]');
  if(link){link.addEventListener("load",doPrint,{once:true});link.addEventListener("error",doPrint,{once:true});}
- else doPrint();
+ win.setTimeout(doPrint,1500);
  return win;
 }
 function canvasBarcode(c,label,x,y,width,height){
@@ -144,8 +152,9 @@ function canvasBarcode(c,label,x,y,width,height){
 export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
  const opts=typeof options==="string"?{format:options}:options||{};
  const f=findFormat(opts.format),m=getMeta(shop,sale,settings),isThermal=f.kind==="thermal";
+ const lines=f.kind==="return"?(Array.isArray(opts.returns)?opts.returns.filter(x=>x.saleId===sale.id).map(x=>({...sale.lines.find(l=>l.id===x.productId),name:x.productName,qty:x.qty,amount:x.refund})):[]):sale.lines;
  const W=isThermal?(f.paper==="58"?420:560):1000;
- const H=isThermal?Math.max(800,540+sale.lines.length*70):Math.max(1200,1080+Math.max(0,sale.lines.length-8)*55);
+ const H=isThermal?Math.max(800,540+lines.length*70):Math.max(1200,1080+Math.max(0,lines.length-8)*55);
  const canvas=document.createElement("canvas");canvas.width=W*2;canvas.height=H*2;
  const c=canvas.getContext("2d");if(!c)return Promise.reject(new Error("Canvas export unavailable."));
  c.scale(2,2);c.fillStyle="#fff";c.fillRect(0,0,W,H);
@@ -165,7 +174,7 @@ export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
    y+=34;write(m.number,W/2,y,20,true,"center");y+=39;
    write(m.date+" "+m.time,pad,y,13);write(m.cashier,W-pad,y,13,true,"right");y+=28;line(y,true);
    y+=30;write("ITEM",pad,y,14,true);write("QTY",W*.7,y,14,true);write("AMOUNT",W-pad,y,14,true,"right");y+=16;line(y);
-   for(const l of sale.lines){y+=38;write(l.name,pad,y,15,true,"left",W*.48);write(qty(l.qty),W*.70,y,14);write(money(l.amount),W-pad,y,14,true,"right");y+=22;write(qty(l.qty)+" × "+money(l.price),pad,y,12);y+=16;line(y,true);}
+   for(const l of lines){y+=38;write(l.name,pad,y,15,true,"left",W*.48);write(qty(l.qty),W*.70,y,14);write(money(l.amount),W-pad,y,14,true,"right");y+=22;write(qty(l.qty)+" × "+money(l.price),pad,y,12);y+=16;line(y,true);}
    y+=34;write("Subtotal",pad,y,15);write(money(sale.subtotal??sale.total),W-pad,y,15,true,"right");y+=22;line(y);
    y+=37;write("THIS BILL",pad,y,21,true);write(money(sale.total),W-pad,y,21,true,"right");y+=30;line(y,true);
    y+=40;write("PAYMENT",pad,y,18,true);y+=30;write(m.method,pad,y,15);write(money(m.paid),W-pad,y,15,true,"right");
@@ -184,14 +193,14 @@ export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
    write("#",pad+9,y+5,14,true,"left",100,"#fff");write("PRODUCT DESCRIPTION",pad+50,y+5,15,true,"left",400,"#fff");
    write("QTY",W*.65,y+5,15,true,"left",100,"#fff");
    if(f.kind!=="challan"){write("PRICE",W*.79,y+5,15,true,"left",100,"#fff");write("AMOUNT",W-pad-6,y+5,15,true,"right",100,"#fff");}
-   for(let i=0;i<sale.lines.length;i++){
-     const l=sale.lines[i];y+=60;write(i+1,pad+9,y,15);write(l.name,pad+50,y,16,true,"left",400);if(l.sku)write("SKU: "+l.sku,pad+50,y+18,11);
+   for(let i=0;i<lines.length;i++){
+     const l=lines[i];y+=60;write(i+1,pad+9,y,15);write(l.name,pad+50,y,16,true,"left",400);if(l.sku)write("SKU: "+l.sku,pad+50,y+18,11);
      write(qty(l.qty),W*.65,y,15);if(f.kind!=="challan"){write(money(l.price),W*.79,y,14);write(money(l.amount),W-pad-6,y,15,true,"right");}
      line(y+29);
    }
    y+=88;
    if(f.kind==="challan"){
-     write("Total Items",W*.64,y,17);write(sale.lines.length,W-pad,y,17,true,"right");y+=42;write("Total Quantity",W*.64,y,18,true);write(qty(qtySum(sale.lines)),W-pad,y,18,true,"right");
+     write("Total Items",W*.64,y,17);write(lines.length,W-pad,y,17,true,"right");y+=42;write("Total Quantity",W*.64,y,18,true);write(qty(qtySum(lines)),W-pad,y,18,true,"right");
    }else{
      write("REMARKS & NOTES",pad+9,y,16,true);write(m.remarks||"—",pad+9,y+28,14);
      write("Subtotal",W*.67,y,17);write(money(sale.subtotal??sale.total),W-pad,y,17,true,"right");
