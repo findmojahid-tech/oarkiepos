@@ -22,6 +22,7 @@ export const blankSuite = () => ({
   staff: [],
   attendance: [],
   payroll: [],
+  payrollPayments: [],
   transfers: [],
   onlineOrders: [],
   codSettlements: [],
@@ -325,6 +326,45 @@ export function recordPayroll(suite,details) {
   if(paid) suite.cashbook.unshift({id:makeId(),at:item.at,kind:"expense",account,category:"Payroll",amount:paid,note:staff.name+" · "+month,sourceId:item.id});
   return item;
 }
+/**
+ * Payroll can be paid in installments. Historical payroll records and initial
+ * payments remain immutable; subsequent payments are independent postings.
+ */
+export function payrollOutstanding(suite, payrollId) {
+  const payroll = suite.payroll.find(x => x.id === payrollId);
+  if (!payroll) throw new Error("Payroll record not found.");
+  const paidLater = (suite.payrollPayments || [])
+    .filter(x => x.payrollId === payrollId)
+    .reduce((sum, x) => sum + x.amount, 0);
+  return Math.max(0, payroll.payable - payroll.paid - paidLater);
+}
+export function recordPayrollPayment(suite, payrollId, details) {
+  const payroll = suite.payroll.find(x => x.id === payrollId);
+  if (!payroll) throw new Error("Payroll record not found.");
+  const amount = requirePositiveAmount(details.amount);
+  if (amount > payrollOutstanding(suite, payrollId)) {
+    throw new Error("Salary payment exceeds remaining payable amount.");
+  }
+  const account = String(details.account || "Cash");
+  if (!ACCOUNTS.includes(account)) throw new Error("Invalid salary payment account.");
+  const reference = String(details.reference || "").trim().slice(0, 160);
+  const at = Date.now();
+  const entry = {
+    id: makeId(), at, payrollId, staffId: payroll.staffId,
+    amount, account, reference
+  };
+  suite.payrollPayments.unshift(entry);
+  const employee = suite.staff.find(x => x.id === payroll.staffId);
+  suite.cashbook.unshift({
+    id: makeId(), at, kind: "expense", account,
+    category: "Payroll", amount,
+    note: (employee?.name || "Employee") + " · " + payroll.month +
+      (reference ? " · " + reference : ""),
+    sourceId: entry.id
+  });
+  return entry;
+}
+
 export function recordTransfer(suite,details) {
  const amount=requirePositiveAmount(details.amount);
  const from=String(details.from),to=String(details.to);
