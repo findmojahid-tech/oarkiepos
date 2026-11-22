@@ -73,6 +73,10 @@ r("return-reason","Returns","Refunds by reason",["Reason","Returns","Refund BDT"
  c=>arows(group(c.suite.returns,x=>x.reason||"Unspecified",x=>x.refund)).rows),
 r("return-disposition","Returns","Restocked vs damaged returns",["Disposition","Returns","Refund BDT"],
  c=>arows(group(c.suite.returns,x=>x.restock?"Returned to stock":"Not restocked",x=>x.refund)).rows),
+r("exchange-register","Returns","Invoice-linked exchange register",["Date","Invoice","Returned","Replacement","Value difference BDT","Account"],
+ c=>c.suite.exchanges.map(x=>[fmtDate(x.at),x.saleSerial,x.productName,x.replacementName,money(x.difference),x.account])),
+r("exchange-product","Returns","Exchanges by replacement product",["Replacement","Events","Value difference BDT"],
+ c=>arows(group(c.suite.exchanges,x=>x.replacementName,x=>x.difference)).rows),
 /* INVENTORY */
 r("inventory-all","Inventory","Complete stock snapshot",["SKU","Product","Category","Unit","Stock","Retail BDT","Wholesale BDT","Cost BDT"],
  c=>c.shop.products.map(p=>[p.sku,p.name,p.category,p.unit,p.stock===null?"Untracked":qty(p.stock),money(c.suite.catalog[p.id]?.retailPrice??p.price),money(c.suite.catalog[p.id]?.wholesalePrice??p.price),money(c.suite.catalog[p.id]?.cost||0)])),
