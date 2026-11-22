@@ -159,6 +159,16 @@ r("staff-salary-dues","Staff","Outstanding employee payroll",["Month","Employee"
  c=>c.suite.payroll.filter(x=>payrollOutstanding(c.suite,x.id)>0).map(x=>[x.month,c.staffById[x.staffId]?.name||"Removed",money(payrollOutstanding(c.suite,x.id))])),
 r("staff-payroll-installments","Staff","Salary installment payments",["Date","Employee","Account","Amount BDT","Reference"],
  c=>c.suite.payrollPayments.map(x=>[fmtDate(x.at),c.staffById[x.staffId]?.name||"Removed",x.account,money(x.amount),x.reference||""])),
+r("staff-sales","Staff","Manually attributed sales by staff",["Employee","Invoices","Revenue BDT"],
+ c=>arows(group(c.sales.filter(x=>c.suite.salesAttribution.some(a=>a.saleId===x.id)),x=>{
+ const attribution=c.suite.salesAttribution.find(a=>a.saleId===x.id);
+ return c.staffById[attribution?.staffId]?.name||"Unknown staff";
+ },x=>x.total)).rows),
+r("staff-profit","Profit estimates","Estimated gross profit by attributed staff",["Employee","Invoices","Gross margin BDT"],
+ c=>arows(group(c.sales.filter(x=>c.suite.salesAttribution.some(a=>a.saleId===x.id)),x=>{
+ const attribution=c.suite.salesAttribution.find(a=>a.saleId===x.id);
+ return c.staffById[attribution?.staffId]?.name||"Unknown staff";
+ },x=>x.total-x.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows),
 /* PROFIT ESTIMATES */
 r("profit-products","Profit estimates","Estimated product gross profit",["Product","Gross revenue BDT","Est. COGS BDT","Est. margin BDT"],
  c=>{const map=new Map();for(const l of lineList(c.sales)){const rec=map.get(l.id)||{name:l.name,revenue:0,cost:0};rec.revenue+=l.amount;rec.cost+=Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000);map.set(l.id,rec);}return [...map.values()].sort((a,b)=>b.revenue-a.revenue).map(x=>[x.name,money(x.revenue),money(x.cost),money(x.revenue-x.cost)]);}),
