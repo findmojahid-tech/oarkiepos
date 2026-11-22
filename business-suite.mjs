@@ -740,9 +740,15 @@ async function handleForm(form) {
   let stockTouched=false;
   await mutateShop(shop.shop.id,(st,s)=>{
     if(type==="invoiceSettings") {
-      const address=String(f.address||"").trim(),phone=String(f.phone||"").trim(),footer=String(f.footer||"").trim();
-      if(address.length>120||phone.length>40||footer.length>150)throw new Error("Invoice branding text is too long.");
-      s.businessSettings={...s.businessSettings,address,phone,footer};
+      const fields={phone:50,address:160,branch:90,prefix:8,author:80,authorized:80,footer:180,notes:240};
+      const next={...s.businessSettings};
+      for(const [key,max] of Object.entries(fields)){
+        const v=String(f[key]||"").trim();
+        if(v.length>max)throw new Error("Invoice "+key+" exceeds "+max+" characters.");
+        next[key]=v;
+      }
+      if(next.prefix&&!/^[a-z0-9-]{1,8}$/i.test(next.prefix))throw new Error("Invoice prefix must be letters, digits or hyphen.");
+      s.businessSettings=next;
     } else if(type==="supplier") {
       const name=requireName(f.name,"Supplier name");
       if (s.suppliers.some(x=>x.name.toLowerCase()===name.toLowerCase())) throw new Error("Supplier already exists.");
@@ -825,14 +831,15 @@ app.addEventListener("click",async event=>{
   if(action==="go-home"){window.location.assign("/");return;}
   if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
+  if(action==="invoice-preview"){invoicePopup=true;invoicePrinting=false;render();return;}
+  if(action==="invoice-preview-close"){invoicePopup=false;invoicePrinting=false;render();return;}
   if(action==="invoice-print"){
     try{
-      const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
-      if(!receipt)throw new Error("Select an invoice.");
-      const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
-      printInvoice(shop.shop,receipt,suite().businessSettings,refund);
-      error="";
-    }catch(e){error=e.message||String(e);render();}
+      printSelectedInvoice();
+      invoicePrinting=true;error="";
+      // Animation shows print intent only; no claim of physical printer success.
+      render();
+    }catch(e){invoicePrinting=false;error=e.message||String(e);render();}
     return;
   }
   if(action==="invoice-png"){
@@ -867,6 +874,23 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-invoice-template]')){invoiceTemplate=event.target.value;invoicePrinting=false;render();return;}
+  if(event.target.matches('input[data-invoice-logo]')){
+    const file=event.target.files?.[0];
+    if(!file)return;
+    if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>180*1024){error="Select PNG, JPG or WebP under 180 KB.";render();return;}
+    try{
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result||""));
+        reader.onerror=()=>reject(new Error("Unable to read image."));
+        reader.readAsDataURL(file);
+      });
+      await mutateShop(shop.shop.id,(st,s)=>{s.businessSettings={...s.businessSettings,logoDataUrl:data};});
+      flash="Business logo saved. Download a full business backup.";error="";
+      await load();
+    }catch(e){error=e.message||String(e);}render();return;
+  }
   if(event.target.matches('select[data-invoice-select]')){selectedSale=event.target.value;render();return;}
   if(event.target.matches('select[data-online-product]')){
     const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');
