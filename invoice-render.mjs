@@ -158,10 +158,11 @@ export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
  const f=findFormat(opts.format),m=getMeta(shop,sale,settings),isThermal=f.kind==="thermal";
  const lines=f.kind==="return"?(Array.isArray(opts.returns)?opts.returns.filter(x=>x.saleId===sale.id).map(x=>({...sale.lines.find(l=>l.id===x.productId),name:x.productName,qty:x.qty,amount:x.refund})):[]):sale.lines;
  const W=isThermal?(f.paper==="58"?420:560):1000;
- const H=isThermal?Math.max(800,540+lines.length*70):Math.max(1200,1080+Math.max(0,lines.length-8)*55);
+ const H=isThermal?Math.max(m.logo?880:800,(m.logo?620:540)+lines.length*70):Math.max(1200,1080+Math.max(0,lines.length-8)*55);
  const canvas=document.createElement("canvas");canvas.width=W*2;canvas.height=H*2;
  const c=canvas.getContext("2d");if(!c)return Promise.reject(new Error("Canvas export unavailable."));
  c.scale(2,2);c.fillStyle="#fff";c.fillRect(0,0,W,H);
+ if(isThermal&&m.logo)c.translate(0,75);
  const pad=isThermal?22:52;
  const write=(v,x,y,size=17,bold=false,align="left",width=W-2*pad,color="#111")=>{
    c.font=(bold?"bold ":"")+size+"px Arial, sans-serif";c.fillStyle=color;c.textAlign=align;
@@ -224,5 +225,22 @@ export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
    });
    line(H-69);write("Printed "+fullDate(Date.now())+" by "+m.cashier,W/2,H-40,13,false,"center",W-2*pad,"#777");
  }
- return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("Could not export invoice image.")),"image/png"));
+ return new Promise((resolve,reject)=>{
+  const finish=()=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error("Could not export invoice image.")),"image/png");
+  if(!m.logo||typeof Image!=="function"){finish();return;}
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      c.save();c.setTransform(2,0,0,2,0,0);
+      const rect=isThermal?{x:W/2-39,y:8,w:78,h:68}:{x:pad,y:48,w:120,h:133};
+      c.fillStyle="#fff";c.fillRect(rect.x,rect.y,rect.w,rect.h);
+      const ratio=Math.min(rect.w/img.naturalWidth,rect.h/img.naturalHeight);
+      const w=img.naturalWidth*ratio,h=img.naturalHeight*ratio;
+      c.drawImage(img,rect.x+(rect.w-w)/2,rect.y+(rect.h-h)/2,w,h);
+      c.restore();finish();
+    }catch(error){reject(error);}
+  };
+  img.onerror=()=>finish();
+  img.src=m.logo;
+ });
 }
