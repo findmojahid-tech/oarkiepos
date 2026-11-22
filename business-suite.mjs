@@ -49,6 +49,7 @@ css.rel = "stylesheet";
 css.href = "/business-suite.css";
 shadow.append(css);
 const invoiceCss=document.createElement("link");invoiceCss.rel="stylesheet";invoiceCss.href="/invoice-print.css";shadow.append(invoiceCss);
+const monochromeCss=document.createElement("link");monochromeCss.rel="stylesheet";monochromeCss.href="/oarkie-monochrome.css";shadow.append(monochromeCss);
 const app = document.createElement("div");
 shadow.append(app);
 let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
