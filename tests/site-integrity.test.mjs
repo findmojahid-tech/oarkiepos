@@ -17,6 +17,10 @@ test("full original POS is preserved behind the POS counter route",()=>{
   assert.match(pos,/<script type="module" src="\/business-suite.mjs"><\/script>/);
   assert.match(pos,/script-src 'self' 'unsafe-inline'/);
   assert.match(pos,/if\(b.version===1&&Array.isArray\(b.suppliers\)/);
+  assert.match(pos,/method:N\.enum\(\["Cash","bKash","Nagad","Card","Bank","Split","Due"\]\),tender:ya,change:ya/);
+  assert.match(pos,/href="\/pos-monochrome\.css"/);
+  assert.match(fs.readFileSync("business-suite.mjs","utf8"),/Advanced Checkout/);
+  assert.match(fs.readFileSync("invoice-render.mjs","utf8"),/DELIVERY CHALLAN/);
   assert.match(original,/Posora POS · Offline register/);
   const scripts=[...pos.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)];
   let checked=0;
