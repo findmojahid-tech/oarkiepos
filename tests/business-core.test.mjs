@@ -5,7 +5,7 @@ import {
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
   recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
   createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
-  payrollOutstanding, recordPayrollPayment
+  payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose, dayKey
 } from "../business-core.mjs";
 
 function fixture() {
@@ -209,4 +209,31 @@ test("salary payment fails before creating any financial transaction",()=>{
  assert.throws(()=>recordPayrollPayment(st,payroll.id,{amount:10,account:"Invalid"}),/Invalid/);
  assert.equal(st.payrollPayments.length,0);
  assert.equal(st.cashbook.length,0);
+});
+
+test("daily cash reconciliation uses only recorded cash movements and prevents duplicate closes",()=>{
+ const s=blankSuite(),now=Date.now(),date=dayKey(now);
+ const sale={id:"sale-1",created:now,total:50000,method:"Cash"};
+ s.cashbook.push({id:"expense-1",at:now,kind:"expense",account:"Cash",amount:5000});
+ s.cashbook.push({id:"income-1",at:now,kind:"income",account:"Cash",amount:1000});
+ s.returns.push({id:"return-1",at:now,refund:2500,refundAccount:"Cash"});
+ s.customerLedger.push({id:"due-1",at:now,kind:"collection",account:"Cash",amount:3000});
+ s.supplierPayments.push({id:"supplier-1",at:now,method:"Cash",amount:10000});
+ s.transfers.push({id:"transfer-1",at:now,from:"Cash",to:"Bank",amount:4000});
+ s.cashbook.push({id:"bank-expense",at:now,kind:"expense",account:"Bank",amount:90000});
+ const movements=cashMovementsForDay(s,[sale],date);
+ assert.equal(movements.net,32500);
+ const closing=recordCashClose(s,[sale],{date,opening:100,counted:400,note:"Checked drawer"});
+ assert.equal(closing.expected,42500);
+ assert.equal(closing.counted,40000);
+ assert.equal(closing.variance,-2500);
+ assert.equal(s.cashClosings.length,1);
+ assert.throws(()=>recordCashClose(s,[sale],{date,opening:100,counted:425}),/already/);
+ assert.equal(s.cashClosings.length,1);
+});
+test("cash closing rejects invalid calendar dates and negative cash",()=>{
+ const s=blankSuite();
+ assert.throws(()=>recordCashClose(s,[],{date:"2026-02-31",opening:100,counted:100}),/Invalid/);
+ assert.throws(()=>recordCashClose(s,[],{date:dayKey(Date.now()),opening:-100,counted:100}),/valid amount/);
+ assert.equal(s.cashClosings.length,0);
 });
