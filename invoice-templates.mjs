@@ -12,6 +12,16 @@ const brand=(shop,s)=>'<div class="print-brand">'+
 const table=(sale,challan)=>'<table class="invoice-items"><thead><tr><th>#</th><th>PRODUCT DESCRIPTION</th><th>QTY</th>'+(challan?'':'<th>PRICE</th><th>AMOUNT</th>')+'</tr></thead><tbody>'+
  sale.lines.map((l,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+e(l.name)+'</b>'+(l.sku?'<small>SKU: '+e(l.sku)+'</small>':'')+'</td><td>'+e(qty(l))+'</td>'+(challan?'':'<td>'+fmt(l.price)+'</td><td>'+fmt(l.amount)+'</td>')+'</tr>').join("")+'</tbody></table>';
 const signatures=s=>'<div class="doc-signatures"><div>RECEIVED BY</div><div><b>'+e(s.author||"CASHIER")+'</b><span>PREPARED / DELIVERED BY</span></div><div><b>'+e(s.authorized||"AUTHORIZED")+'</b><span>AUTHORIZED</span></div></div>';
+function a4Header(shop,s,challan){
+ const logo=s.logoDataUrl&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s.logoDataUrl)&&s.logoDataUrl.length<300000
+  ?'<img class="a4-logo" src="'+e(s.logoDataUrl)+'" alt="Business logo">'
+  :'<div class="brand-letter">'+e(String(shop.name||"O").slice(0,1))+'</div>';
+ return '<header class="a4-head"><div class="a4-logo-holder">'+logo+'</div><div class="a4-company">'+
+ '<h1>'+(challan?'DELIVERY CHALLAN':'INVOICE')+'</h1>'+
+ '<h2>'+e(shop.name)+(s.branch?' ('+e(s.branch)+')':'')+'</h2>'+
+ (s.address?'<p>'+e(s.address)+'</p>':'')+(s.phone?'<p>Tel: '+e(s.phone)+'</p>':'')+
+ '</div></header>';
+}
 function a4(shop,sale,s,refund,challan){
  const code=identity(sale,s),totalQty=sale.lines.reduce((sum,l)=>sum+l.qty,0),items=sale.lines.length;
  const totalBlock=challan?'<div class="amounts"><div><span>Total item(s)</span><b>'+items+'</b></div><div class="amount-highlight"><strong>Total Quantity</strong><strong>'+e(qtyText(totalQty))+'</strong></div></div>':
@@ -25,7 +35,7 @@ function a4(shop,sale,s,refund,challan){
  '<div><span>Paid</span><b>'+fmt(sale.paid??sale.total)+'</b></div><div><span>Due</span><b>'+fmt(Math.max(0,sale.total-(sale.paid??sale.total)))+'</b></div>'+
  (refund?'<div><span>Later refunds</span><b>'+fmt(refund)+'</b></div>':'')+'</div></div>';
  return '<article class="oarkie-print a4-document">'+
- '<header class="a4-head">'+brand(shop,s)+'<h1>'+(challan?'DELIVERY CHALLAN':'INVOICE')+'</h1></header>'+
+ a4Header(shop,s,challan)+
  '<div class="document-details"><div><h3>'+(challan?'DELIVER TO':'BILL TO')+'</h3><b>'+e(sale.customer||"Walk-in Customer")+'</b></div>'+
  '<div><h3>'+(challan?'CHALLAN DETAILS':'INVOICE DETAILS')+'</h3><p>Date: <b>'+e(dt(sale.created))+'</b></p>'+
  (challan?'<p>Total items: <b>'+items+'</b></p><p>Total qty: <b>'+e(qtyText(totalQty))+'</b></p>':
