@@ -2,7 +2,7 @@ import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
   mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
-  recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
+  recordPurchaseReturn, recordExchange, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
 } from "./business-core.mjs";
@@ -492,21 +492,40 @@ function downloadReminders(){
 }
 
 function returns() {
-  const s=suite(), sale=sales.find(x=>x.id===selectedSale);
-  const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
-  const form=!sales.length?foot("Create a sale in POS before recording a return.") :
-    '<form class="form-grid" data-form="return">'+
-    select("Original invoice","saleId",sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]),selectedSale,'data-return-sale="1"')+
-    (available.length?select("Product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">All items on this invoice have already been returned.</p>')+
-    (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
-    (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
-    (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
-    (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
-    (available.length?field("Reason / note","reason","text","",'maxlength="120"'):"")+
-    (available.length?submit("Record invoice-linked return"):"")+'</form>';
-  return box("Sales return",form,"Checks the original receipt and prevents excess quantity or duplicate refunds. Refund recording does not send money through a payment provider.")+
-    box("Return history",rows(["Date","Invoice","Product","Quantity","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
-    foot("Original receipts remain immutable. Return adjustments appear in Business Suite reports; legacy POS analytics still show gross sales.");
+ const s=suite(), sale=sales.find(x=>x.id===selectedSale)||sales[0];
+ const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
+ const picker=select("Original invoice","saleId",sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]),sale?.id||"",'data-return-sale="1"');
+ const form=!sales.length?foot("Create a saved sale before recording a return.") :
+   '<form class="form-grid" data-form="return">'+picker+
+   (available.length?select("Returned product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">This invoice has no returnable items.</p>')+
+   (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
+   (available.length?field("Refund paid ৳","refund","number",0,'min="0" step="0.01" required'):"")+
+   (available.length?select("Item condition","restock",[["yes","Resellable — restock"],["no","Damaged — no restock"]]):"")+
+   (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
+   (available.length?field("Return reason","reason","text","",'maxlength="120"'):"")+
+   (available.length?submit("Confirm recorded return"):"")+'</form>';
+ const exchange= !sale||!available.length?foot("Select an invoice with a returnable item first."):
+   '<form class="form-grid" data-form="exchange">'+
+   picker+
+   select("Original product","oldProductId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" left"]))+
+   field("Quantity returned","oldQuantity","number",1,'min="0.001" step="0.001" required')+
+   select("Replacement product","newProductId",shop.products.map(x=>[x.id,x.name+" · "+amountText(x.price)]))+
+   field("Replacement quantity","newQuantity","number",1,'min="0.001" step="0.001" required')+
+   select("Original item condition","restock",[["yes","Resellable — return to inventory"],["no","Damaged — do not restock"]])+
+   select("Payment difference account","account",ACCOUNTS.map(a=>[a,a]))+
+   field("Reason / remarks","reason","text","",'maxlength="180"')+
+   submit("Record exchange & payment difference")+'</form>';
+ return '<div class="two">'+box("Invoice-linked returns",form,
+   "Validates original invoice quantities, records refund and adjusts sellable or damaged stock.")+
+   box("Product exchange",exchange,
+   "Automatically calculates difference using original discount-adjusted credit and current replacement price. Record cash received/refunded before confirming.")+'</div>'+
+   box("Return history",rows(["Date","Invoice","Item","Qty","Refund","Stock"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
+   box("Exchange history",rows(["Date","Invoice","Returned","Replacement","Difference","Account"],s.exchanges.slice(0,50).map(x=>[
+     safe(date(x.at)),"#"+x.saleSerial,safe(x.oldProductName)+" × "+qtyText(x.oldQty),
+     safe(x.newProductName)+" × "+qtyText(x.newQty),
+     (x.balance>=0?"+ ":"− ")+amountText(Math.abs(x.balance)),safe(x.account)
+   ])))+
+   foot("Returns and exchanges preserve original invoices. Accounting figures reflect recorded manual payments only; no payment gateway transfer is performed.");
 }
 
 function labels(){
@@ -810,6 +829,11 @@ async function handleForm(form) {
       if(!["expense","income"].includes(f.kind)) throw new Error("Invalid entry.");
       if(!["Cash","Bank","bKash","Nagad","Card"].includes(f.account)) throw new Error("Invalid account.");
       s.cashbook.unshift({id:makeId(),at:Date.now(),kind:f.kind,account:f.account,category:requireName(f.category,"Category"),amount:requirePositiveAmount(f.amount),note:String(f.note||"").slice(0,160)});
+    } else if(type==="exchange") {
+      const receipt=sales.find(x=>x.id===f.saleId);
+      if(!receipt)throw new Error("Original invoice not found.");
+      recordExchange(st,s,receipt,{...f,restock:f.restock==="yes"});
+      stockTouched=true;
     } else if(type==="return") {
       const receipt=sales.find(x=>x.id===f.saleId);
       if(!receipt) throw new Error("Original receipt was not found.");
