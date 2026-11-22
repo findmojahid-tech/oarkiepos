@@ -320,13 +320,16 @@ function printSelectedInvoice(){
  const popup=window.open("","_blank");
  if(!popup)throw new Error("Pop-ups are blocked. Allow printing for this website.");
  const page=invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
- const sizes=page==="A4"?"size:A4;margin:10mm":"size:"+page+" auto;margin:0";
+ const sizes=page==="A4"?"size:A4;margin:10mm":"size:auto;margin:0";
  const markup=renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
  popup.document.open();
  popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+String(receipt.serial)+' · '+invoiceTemplate+'</title>'+
  '<link rel="stylesheet" href="/invoice-print.css"><style>@page{'+sizes+'}body{margin:0;background:white!important}</style></head><body>'+markup+'</body></html>');
  popup.document.close();
- popup.addEventListener("load",()=>{popup.focus();popup.setTimeout(()=>popup.print(),300)},{once:true});
+ let invoked=false;
+ const triggerPrint=()=>{if(invoked)return;invoked=true;popup.focus();popup.print();};
+ popup.addEventListener("load",()=>popup.setTimeout(triggerPrint,250),{once:true});
+ popup.setTimeout(triggerPrint,1000);
 }
 
 function onlineOrders(){
