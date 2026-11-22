@@ -1,5 +1,18 @@
 # OarkieOS Changelog
 
+## v3.2.0-beta.1 — Monochrome invoices and exchanges (2026-11-22)
+
+- Designed four reference-structured print documents: A4 Sales Invoice, A4 Delivery Challan, 58mm and 80mm Sales Receipt
+- Black/white headers, merchant logo and branch details, invoice barcode, totals, payment summary, signature blocks and thermal layouts
+- Premium Invoice Studio with accessible preview, paper template selector, printer animation and template-specific PNG/share export
+- Strict black/white workspace and preserved POS checkout overlay
+- Shortcut from POS Counter directly to the new invoice designer
+- Invoice-linked stock exchange with real refunded/collected difference and duplicate return guards
+- Manual staff attribution and staff-wise estimated sales/profit reports (not authenticated employee tracking)
+- Added CI tests and complete feature coverage / production gate matrix
+
+**Not yet deployed to production** when written: Vercel deployment API quota was exhausted. This release remains on a tested feature branch pending an authorized deployment.
+
 ## v3.1.0-beta.1 — Reliability, backup restore & daily settlement (2026-11-22)
 
 - Added safe full-backup validation and non-destructive restore-as-new-business UI, including fresh browser support.
