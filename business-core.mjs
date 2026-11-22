@@ -19,6 +19,7 @@ export const blankSuite = () => ({
   customerLedger: [],
   cashbook: [],
   returns: [],
+  exchanges: [],
   staff: [],
   attendance: [],
   payroll: [],
@@ -73,7 +74,8 @@ export function saleRefund(s, saleId) {
 }
 export function returnableQty(s, sale, productId) {
   const original = sale.lines.filter(x => x.id === productId).reduce((a, x) => a + x.qty, 0);
-  const used = s.returns.filter(x => x.saleId === sale.id && x.productId === productId).reduce((a, x) => a + x.qty, 0);
+  const used = s.returns.filter(x => x.saleId === sale.id && x.productId === productId).reduce((a, x) => a + x.qty, 0)
+    + (s.exchanges||[]).filter(x=>x.saleId===sale.id&&x.oldProductId===productId).reduce((a,x)=>a+x.oldQty,0);
   return Math.max(0, original - used);
 }
 export function summarize(state, sales) {
@@ -385,9 +387,10 @@ export function accountMovement(suite,sales,account){
   const refunds=suite.returns.filter(x=>norm(x.refundAccount||"Cash")===norm(account)).reduce((sum,x)=>sum-x.refund,0);
   const onlinePaid=suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&norm(x.account||"bKash")===norm(account)&&x.status!=="Cancelled").reduce((sum,x)=>sum+x.paid,0);
   const cod=suite.codSettlements.filter(x=>norm(x.account||"Bank")===norm(account)).reduce((sum,x)=>sum+x.net,0);
+  const exchangeNet=(suite.exchanges||[]).filter(x=>norm(x.account)===norm(account)).reduce((sum,x)=>sum+x.balance,0);
   const transfers=suite.transfers.reduce((sum,x)=>sum+(x.to===account?x.amount:0)-(x.from===account?x.amount:0),0);
   const opening=Number(suite.accountOpening?.[account]||0);
-  return {opening,sold,other,supplier,collections,refunds,onlinePaid,cod,transfers,recorded:opening+sold+other+supplier+collections+refunds+onlinePaid+cod+transfers};
+  return {opening,sold,other,supplier,collections,refunds,onlinePaid,cod,exchangeNet,transfers,recorded:opening+sold+other+supplier+collections+refunds+onlinePaid+cod+exchangeNet+transfers};
 }
 
 
@@ -513,5 +516,41 @@ export function recordCashClose(suite,sales,details) {
  const entry={id:makeId(),at:Date.now(),date,opening,counted,expected,variance,movements,
    note:String(details.note||"").slice(0,240)};
  suite.cashClosings.unshift(entry);
+ return entry;
+}
+
+/* Exchange against a saved invoice: original quantity cannot be reused.
+ * The monetary difference is recorded as a manual cashier payment/refund, not
+ * an electronic payment-provider action. Changes are committed atomically by mutateShop.
+ */
+export function recordExchange(state,suite,sale,details){
+ if(!sale||!Array.isArray(sale.lines))throw new Error("Original invoice not found.");
+ const original=sale.lines.find(x=>x.id===details.oldProductId);
+ if(!original)throw new Error("The original item is not on this invoice.");
+ const oldQty=milli(details.oldQuantity,original.unit);
+ if(oldQty>returnableQty(suite,sale,original.id))throw new Error("This quantity was already returned or exchanged.");
+ const newProduct=requireProduct(state,details.newProductId);
+ const newQty=milli(details.newQuantity,newProduct.unit);
+ const oldProduct=state.products.find(x=>x.id===original.id);
+ const restock=details.restock!==false;
+ if(restock&&!oldProduct)throw new Error("Original product missing; use damaged/no-restock.");
+ const discountRatio=sale.subtotal>0?Math.max(0,Math.min(1,(sale.subtotal-(sale.discount||0))/sale.subtotal)):1;
+ const oldCredit=Math.round(original.amount*oldQty/original.qty*discountRatio);
+ const charge=Math.round(newQty*newProduct.price/1000);
+ const balance=charge-oldCredit;
+ const account=String(details.account||"Cash");
+ if(!ACCOUNTS.includes(account))throw new Error("Choose a supported payment account.");
+ const restoreAmount=(restock&&oldProduct?.stock!==null)?oldQty:0;
+ const effectiveStock=newProduct.stock!==null?newProduct.stock+(oldProduct&&oldProduct.id===newProduct.id?restoreAmount:0):null;
+ if(effectiveStock!==null&&effectiveStock<newQty)throw new Error("Replacement item is out of stock.");
+ if(oldProduct&&oldProduct.stock!==null&&restock&&oldProduct.stock+oldQty>999999999)throw new Error("Stock capacity exceeded.");
+ if(restock&&oldProduct?.stock!==null)oldProduct.stock+=oldQty;
+ if(newProduct.stock!==null)newProduct.stock-=newQty;
+ const entry={id:makeId(),at:Date.now(),saleId:sale.id,saleSerial:sale.serial,
+   oldProductId:original.id,oldProductName:original.name,oldQty,oldCredit,
+   newProductId:newProduct.id,newProductName:newProduct.name,newQty,newCharge:charge,
+   balance,account,restock,
+   reason:String(details.reason||"").slice(0,180)};
+ suite.exchanges.unshift(entry);
  return entry;
 }
