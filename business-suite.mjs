@@ -247,6 +247,95 @@ function cashbook() {
 
 
 
+
+function advancedPrice(product,tier="retail"){
+ const meta=getMeta(product.id);
+ return tier==="wholesale"?(meta.wholesalePrice??product.price):(meta.retailPrice??product.price);
+}
+function advancedSummary(){
+ const items=advancedCart.map(row=>{
+  const p=shop.products.find(x=>x.id===row.id);
+  if(!p)return null;
+  const quantity=Math.max(0,Number(row.quantity)||0),price=advancedPrice(p,row.tier);
+  const gross=Math.round(quantity*price);
+  const disc=Math.max(0,Math.round((Number(row.discount)||0)*100));
+  return {...row,p,gross,disc,net:Math.max(0,gross-disc)};
+ }).filter(Boolean);
+ const subtotal=items.reduce((sum,x)=>sum+x.net,0);
+ const discount=Math.round((Number(advancedDraft.discount)||0)*100);
+ const vat=Math.round(Math.max(0,subtotal-discount)*(Number(advancedDraft.vatRate)||0)/100);
+ const shipping=Math.round((Number(advancedDraft.shipping)||0)*100);
+ const total=Math.max(0,subtotal-discount+vat+shipping);
+ const paid=ACCOUNTS.reduce((sum,k)=>sum+Math.round((Number(advancedDraft.payments[k])||0)*100),0);
+ return {items,subtotal,discount,vat,shipping,total,paid,due:Math.max(0,total-paid)};
+}
+function advancedCheckout(){
+ const s=suite(), q=advancedSearch.toLowerCase().trim();
+ const listed=shop.products.filter(p=>(p.name+" "+(p.sku||"")).toLowerCase().includes(q)).slice(0,72);
+ const x=advancedSummary();
+ const productCards=listed.map(p=>{
+  const stock=p.stock===null?"Stock not tracked":qtyText(p.stock)+" "+(p.unit==="each"?"pcs":p.unit);
+  const disabled=p.stock!==null&&p.stock<=0?" disabled":"";
+  const picture=typeof p.imageDataUrl==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(p.imageDataUrl)?
+   '<img src="'+safe(p.imageDataUrl)+'" alt="">':'<span class="adv-product-initial">'+safe(p.name.slice(0,1).toUpperCase())+'</span>';
+  return '<button type="button" data-action="adv-add" data-id="'+safe(p.id)+'" class="adv-product"'+disabled+'>'+
+    '<div class="adv-photo">'+picture+'</div><strong>'+safe(p.name)+'</strong><small>'+safe(p.sku||"No SKU")+'</small>'+
+    '<div class="adv-product-footer"><span>'+amountText(advancedPrice(p))+'</span><em>'+safe(stock)+'</em></div></button>';
+ }).join("");
+ const rows=x.items.map(row=>{
+  const p=row.p;
+  return '<div class="adv-cart-item"><div class="adv-cart-top"><strong>'+safe(p.name)+'</strong>'+
+    button("Remove","adv-remove","quiet",'data-id="'+safe(p.id)+'"')+'</div>'+
+    '<div class="adv-cart-fields">'+
+    field("Quantity","advQuantity-"+p.id,"number",row.quantity,'min="0.001" max="100000" step="0.001" data-adv-id="'+safe(p.id)+'" data-adv-field="quantity"')+
+    select("Price tier","advTier-"+p.id,[["retail","Retail"],["wholesale","Wholesale"]],row.tier,'data-adv-id="'+safe(p.id)+'" data-adv-field="tier"')+
+    field("Item discount ৳","advDiscount-"+p.id,"number",row.discount||0,'min="0" step="0.01" data-adv-id="'+safe(p.id)+'" data-adv-field="discount"')+
+    '<div class="adv-line-value"><span>Line amount</span><strong>'+amountText(row.net)+'</strong></div></div></div>';
+ }).join("");
+ const customers=[["","Walk-in / no credit"],...s.customers.map(c=>[c.id,c.name+(customerDue(s,c.id)>0?" · "+amountText(customerDue(s,c.id))+" due":"")])];
+ const staff=[["","Owner / unassigned"],...s.staff.filter(x=>x.active).map(x=>[x.id,x.name])];
+ return '<div class="adv-intro"><div><span>ADVANCED POINT OF SALE</span><h3>One checkout. Every price and payment.</h3>'+
+  '<p>Real transactions in the original POS database. Supports tax, shipping, retail/wholesale prices and customer credit.</p></div>'+
+  button("Open barcode POS","go-pos","secondary")+'</div>'+
+  '<form data-form="advancedSale" class="adv-shell"><div class="adv-catalog">'+
+  '<label class="field"><span>Search product, SKU or scanned barcode</span><input type="search" name="advancedSearch" data-advanced-search="1" value="'+safe(advancedSearch)+'" placeholder="Start typing or scan a barcode"></label>'+
+  '<div class="adv-products">'+(productCards||'<p class="empty">No matching catalog items.</p>')+'</div></div>'+
+  '<aside class="adv-counter"><div class="adv-counter-title"><h3>Current sale</h3><span>'+x.items.length+' products</span></div>'+
+  (rows||'<div class="adv-cart-empty"><strong>Your cart is empty</strong><p>Select products on the left to begin a sale.</p></div>')+
+  '<div class="adv-adjustments">'+
+  field("Invoice discount ৳","discount","number",advancedDraft.discount,'min="0" step="0.01" data-adv-draft="discount"')+
+  field("VAT rate %","vatRate","number",advancedDraft.vatRate,'min="0" max="100" step="0.01" data-adv-draft="vatRate"')+
+  field("Shipping charge ৳","shipping","number",advancedDraft.shipping,'min="0" step="0.01" data-adv-draft="shipping"')+'</div>'+
+  '<div class="adv-total-lines">'+
+  [['Items subtotal',x.subtotal],['Invoice discount',-x.discount],['VAT',x.vat],['Shipping',x.shipping]].map(([label,value])=>
+   '<div><span>'+safe(label)+'</span><strong>'+amountText(value)+'</strong></div>').join("")+
+  '<div class="adv-grand"><span>Grand total</span><strong>'+amountText(x.total)+'</strong></div>'+
+  '<div><span>Payments entered</span><strong>'+amountText(x.paid)+'</strong></div>'+
+  '<div><span>Remaining / customer due</span><strong>'+amountText(x.due)+'</strong></div></div>'+
+  select("Customer","customerId",customers,advancedDraft.customerId,'data-adv-draft="customerId"')+
+  select("Cashier (recording only)","cashierId",staff,advancedDraft.cashierId,'data-adv-draft="cashierId"')+
+  '<div class="adv-payments"><div class="adv-payments-head"><strong>Payment breakdown</strong>'+button("Set exact cash","adv-exact-cash","quiet")+'</div>'+
+  '<div class="adv-payment-grid">'+ACCOUNTS.map(account=>
+   field(account+" ৳","payment-"+account,"number",advancedDraft.payments[account]||0,'min="0" step="0.01" data-adv-payment="'+safe(account)+'"')
+  ).join("")+'</div></div>'+
+  '<p class="hint">A remaining balance requires a registered customer and is posted to their ledger. Enter only money actually received.</p>'+
+  '<div class="adv-submit">'+submit("Complete sale & save invoice")+'</div>'+
+  '</aside></form>';
+}
+async function submitAdvancedSale(form){
+ const values=Object.fromEntries(new FormData(form).entries());
+ const draft={...advancedDraft,discount:values.discount,vatRate:values.vatRate,shipping:values.shipping,
+   customerId:values.customerId,cashierId:values.cashierId,payments:Object.fromEntries(ACCOUNTS.map(a=>[a,values["payment-"+a]||0]))};
+ const items=advancedCart.map(row=>({productId:row.id,quantity:row.quantity,tier:row.tier,discount:row.discount||0}));
+ const saved=await recordAdvancedSale(shop.shop.id,{...draft,items,requestId:advancedRequestId});
+ await load();
+ selectedSale=saved.id;
+ advancedCart=[];advancedDraft={discount:"0",vatRate:"0",shipping:"0",customerId:"",cashierId:"",payments:{}};
+ advancedRequestId=crypto.randomUUID();
+ invoiceFormat="invoice";printDialogOpen=false;tab="invoices";
+ needReload=true;flash="Saved invoice "+invoiceNumber(saved)+". POS stock and customer ledger have been updated; reload the barcode POS before the next sale.";
+}
+
 function invoiceCenter(){
  const config=suite().businessSettings||{};
  const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
