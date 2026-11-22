@@ -135,6 +135,11 @@ r("account-balances","Finance","Recorded payment account balances",["Account","O
  c=>ACCOUNTS.map(a=>[a,money(c.suite.accountOpening[a]||0),money(accountMovement(c.suite,c.sales,a).recorded)])),
 r("account-transfers","Finance","Account transfer register",["Date","From","To","Amount BDT","Reference"],
  c=>c.suite.transfers.map(x=>[fmtDate(x.at),x.from,x.to,money(x.amount),x.note||""])),
+r("cash-close","Finance","Daily cash closing and variance",["Date","Opening BDT","Expected BDT","Counted BDT","Variance BDT"],
+ c=>c.suite.cashClosings.map(x=>[x.date,money(x.opening),money(x.expected),money(x.counted),money(x.variance)])),
+r("cash-close-movements","Finance","Cash register movements at closing",["Date","Cash POS sales BDT","Collected dues BDT","Expenses BDT","Supplier payments BDT","Refunds BDT","Net change BDT"],
+ c=>c.suite.cashClosings.map(x=>[x.date,money(x.movements.saleCash),money(x.movements.collections),money(x.movements.expenses),
+   money(x.movements.supplierPurchases+x.movements.supplierSettlements),money(x.movements.refunds),money(x.movements.net)])),
 /* HUMAN RESOURCES */
 r("staff-directory","Staff","Employee directory",["Name","Role","Phone","Monthly salary BDT","Status"],
  c=>c.suite.staff.map(x=>[x.name,x.role,x.phone||"",money(x.salary),x.active?"Active":"Inactive"])),
