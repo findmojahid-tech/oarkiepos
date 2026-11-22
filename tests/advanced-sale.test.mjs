@@ -48,3 +48,16 @@ test("invalid customer and employee references cannot authorize credited transac
  assert.throws(()=>calculateAdvancedSale(shop,{items:[{productId,quantity:1}],customerId:"missing"}),/Customer record missing/);
  assert.throws(()=>calculateAdvancedSale(shop,{items:[{productId,quantity:1}],cashierId:"missing",payments:{Cash:100}}),/staff record/);
 });
+
+test("cash change is computed from physical cash tendered without overstating revenue",()=>{
+ const {productId,shop}=fixture();
+ const x=calculateAdvancedSale(shop,{
+   items:[{productId,quantity:1}],payments:{Cash:40,Bank:60},cashTendered:50
+ });
+ assert.equal(x.total,10000);
+ assert.equal(x.paid,10000);
+ assert.equal(x.cashTendered,5000);
+ assert.equal(x.change,1000);
+ assert.equal(x.payments.find(p=>p.account==="Cash").amount,4000);
+ assert.throws(()=>calculateAdvancedSale(shop,{items:[{productId,quantity:1}],payments:{Cash:40,Bank:60},cashTendered:30}),/less than/);
+});
