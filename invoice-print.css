@@ -70,3 +70,11 @@
  .a4-document{min-height:initial;width:100%;padding:0}
  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Reference: logo isolated left, invoice/challan heading + merchant details right */
+.a4-head .a4-logo-holder{width:30mm;flex:none;display:flex;align-items:center;justify-content:flex-start}
+.a4-head .a4-logo{height:27mm;width:27mm;object-fit:contain}
+.a4-head .a4-company{text-align:right;max-width:75%;margin-left:auto}
+.a4-head .a4-company h1{margin:0 0 2.5mm;font-size:25px;font-weight:850;letter-spacing:.03em}
+.a4-head .a4-company h2{margin:0;font-size:18px;font-weight:800}
+.a4-head .a4-company p{margin:1mm 0;font-size:12px;color:#555}
