@@ -60,3 +60,22 @@ Each unchecked item is currently **not implemented and must not be marketed as s
 - [ ] Dedicated OarkieOS Supabase project, user authorization and secure cloud tenancy
 - [ ] Live-device QA for backup restore across Chrome/Edge/Safari and hardware scanners/printers
 - [ ] Server-verified cross-tenant isolation and eventual-consistency sync tests
+
+## v3.2 progress — Implemented in feature branch
+
+- [x] Reference-structured monochrome A4 Invoice and Delivery Challan
+- [x] 58/80mm monochrome thermal receipt layouts
+- [x] Real Code39 invoice number barcode
+- [x] Invoice branding (logo, branch, address, notes and signatures)
+- [x] Animated printer dialog and browser print flow
+- [x] Print preview, PNG download and native image sharing on supported browsers
+- [x] Invoice-linked exchange with quantity, stock and payment-difference checks
+- [x] Advanced checkout with item discounts, wholesale/retail tiers, VAT, shipping, split tender and invoice-linked customer due
+- [x] 83 actual-data report definitions including staff, VAT and exchange
+- [x] True offline XLSX export for report spreadsheets
+- [ ] Physical printer and barcode/scanner hardware validation
+- [ ] Authenticated staff roles and server-enforced business data boundaries
+- [ ] Official bulk SMS provider connection, consent and delivery status
+- [ ] Real online marketplace/courier API integration
+- [ ] Production native Android/iOS apps (PWA beta is present)
+- [ ] Verified cloud synchronized multi-device accounts
