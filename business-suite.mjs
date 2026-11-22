@@ -1,7 +1,7 @@
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
-  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn,
+  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn, recordExchange,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
@@ -477,22 +477,40 @@ function downloadReminders(){
 }
 
 function returns() {
-  const s=suite(), sale=sales.find(x=>x.id===selectedSale);
-  const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
-  const form=!sales.length?foot("Create a sale in POS before recording a return.") :
-    '<form class="form-grid" data-form="return">'+
-    select("Original invoice","saleId",sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]),selectedSale,'data-return-sale="1"')+
-    (available.length?select("Product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">All items on this invoice have already been returned.</p>')+
-    (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
-    (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
-    (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
-    (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
-    (available.length?field("Reason / note","reason","text","",'maxlength="120"'):"")+
-    (available.length?submit("Record invoice-linked return"):"")+'</form>';
-  return box("Sales return",form,"Checks the original receipt and prevents excess quantity or duplicate refunds. Refund recording does not send money through a payment provider.")+
-    box("Return history",rows(["Date","Invoice","Product","Quantity","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
-    foot("Original receipts remain immutable. Return adjustments appear in Business Suite reports; legacy POS analytics still show gross sales.");
+ const s=suite(),sale=sales.find(x=>x.id===selectedSale)||sales[0];
+ const available=sale?.lines.filter(x=>returnableQty(s,sale,x.id)>0)||[];
+ const options=sales.slice(0,300).map(x=>[x.id,receiptLabel(x)]);
+ const invoicePick=select("Original invoice","saleId",options,selectedSale,'data-return-sale="1"');
+ const form=!sales.length?foot("Create a sale in POS before recording a return.") :
+  '<form class="form-grid" data-form="return">'+invoicePick+
+  (available.length?select("Returned product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"])):'<p class="hint">Every item on this invoice has already been returned or exchanged.</p>')+
+  (available.length?field("Return quantity","quantity","number",1,'min="0.001" step="0.001" required'):"")+
+  (available.length?field("Refund amount ৳","refund","number",0,'min="0" step="0.01" required'):"")+
+  (available.length?select("Stock disposition","restock",[["yes","Resellable: return to stock"],["no","Damaged: no restock"]]):"")+
+  (available.length?select("Refund account","refundAccount",ACCOUNTS.map(a=>[a,a])):"")+
+  (available.length?field("Reason","reason","text","",'maxlength="120"'):"")+
+  (available.length?submit("Record invoice-linked return"):"")+'</form>';
+ const physical=shop.products.filter(x=>x.unit!=="service"&&x.unit!=="hour");
+ const exchange=!sale||!available.length||!physical.length?foot("Choose an invoice with returnable products and catalog replacement stock.") :
+  '<form data-form="exchange" class="form-grid">'+invoicePick+
+  select("Original product","productId",available.map(x=>[x.id,x.name+" · "+qtyText(returnableQty(s,sale,x.id))+" available"]))+
+  field("Returned quantity","returnQty","number",1,'min="0.001" step="0.001" required')+
+  select("Replacement product","replacementId",physical.map(x=>[x.id,x.name+" · "+amountText(x.price)]))+
+  field("Replacement quantity","newQty","number",1,'min="0.001" step="0.001" required')+
+  select("Returned item condition","restock",[["yes","Resellable, return to stock"],["no","Damaged, do not restock"]])+
+  select("Settlement account","account",ACCOUNTS.map(x=>[x,x]))+
+  field("Reason / reference","note","text","",'maxlength="160"')+
+  '<label class="field confirm-field"><span>Settlement confirmation</span><label class="check-row"><input type="checkbox" name="settled" value="yes" required> I have collected or refunded the price difference shown by the exchange confirmation.</label></label>'+
+  submit("Record exchange")+'</form>';
+ return box("Invoice-linked sales return",form,
+   "Refunds cannot exceed the original invoice or remaining returnable quantity. Refund disbursement must actually occur before recording.")+
+  box("Exchange against an invoice",exchange,
+   "Price difference is calculated using the original invoice's discount-adjusted item value and the current replacement selling price. Stock changes atomically.")+
+  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
+  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account)])))+
+  foot("Original POS receipts are immutable. The additional payment/refund is recorded separately; historical checkout totals are not rewritten.");
 }
+
 
 function labels(){
   const available=shop.products.filter(p=>p.sku&&p.sku.trim());
@@ -801,6 +819,21 @@ async function handleForm(form) {
       if(!["expense","income"].includes(f.kind)) throw new Error("Invalid entry.");
       if(!["Cash","Bank","bKash","Nagad","Card"].includes(f.account)) throw new Error("Invalid account.");
       s.cashbook.unshift({id:makeId(),at:Date.now(),kind:f.kind,account:f.account,category:requireName(f.category,"Category"),amount:requirePositiveAmount(f.amount),note:String(f.note||"").slice(0,160)});
+    } else if(type==="exchange") {
+      const receipt=sales.find(x=>x.id===f.saleId);
+      if(!receipt)throw new Error("Original exchange invoice not found.");
+      const original=receipt.lines.find(x=>x.id===f.productId);
+      const replacement=st.products.find(x=>x.id===f.replacementId);
+      if(!original||!replacement)throw new Error("Select valid original and replacement items.");
+      const q=milli(f.returnQty,original.unit),n=milli(f.newQty,replacement.unit);
+      const rate=receipt.subtotal>0?(receipt.subtotal-(receipt.discount||0))/receipt.subtotal:1;
+      const oldAmount=Math.round(original.amount*q/original.qty*rate);
+      const newAmount=Math.round(replacement.price*n/1000);
+      const delta=newAmount-oldAmount;
+      if(!window.confirm("Exchange settlement: "+(delta>=0?"Collect ":"Refund ")+amountText(Math.abs(delta))+" in "+f.account+". Confirm this amount was actually settled?"))
+        throw new Error("Exchange cancelled. Nothing was changed.");
+      recordExchange(st,s,receipt,{...f,settled:f.settled==="yes",restock:f.restock==="yes"});
+      stockTouched=true;
     } else if(type==="return") {
       const receipt=sales.find(x=>x.id===f.saleId);
       if(!receipt) throw new Error("Original receipt was not found.");
