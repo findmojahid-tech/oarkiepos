@@ -30,6 +30,7 @@ export const blankSuite = () => ({
   codSettlements: [],
   accountOpening: {},
   businessSettings: {},
+  posOperations: [],
   pricingMode: "retail"
 });
 export function ensureSuite(source) {
@@ -379,7 +380,10 @@ export function recordTransfer(suite,details) {
 export function accountMovement(suite,sales,account){
   if(!ACCOUNTS.includes(account))throw new Error("Invalid account.");
   const norm=s=>String(s||"").trim().toLowerCase();
-  const sold=sales.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum+x.total,0);
+  const sold=sales.reduce((sum,x)=>{
+    if(Array.isArray(x.payments))return sum+x.payments.filter(p=>norm(p.account)===norm(account)).reduce((z,p)=>z+p.amount,0);
+    return sum+(norm(x.method)===norm(account)?(x.paid??x.total):0);
+  },0);
   const other=suite.cashbook.filter(x=>norm(x.account)===norm(account)).reduce((sum,x)=>sum+(x.kind==="income"?x.amount:-x.amount),0);
   const supplier=suite.supplierPayments.filter(x=>norm(x.method)===norm(account)).reduce((sum,x)=>sum-x.amount,0)
     - suite.purchases.filter(x=>norm(x.method||"Cash")===norm(account)).reduce((sum,x)=>sum-x.paid,0);
@@ -489,7 +493,7 @@ export function cashMovementsForDay(suite, sales, date) {
  toDay(date);
  const onDate=x=>dayKey(x.at??x.created)===date;
  const sum=(list,amount)=>list.filter(onDate).reduce((n,x)=>n+amount(x),0);
- const saleCash=sum(sales.filter(x=>x.method==="Cash"),x=>x.total);
+ const saleCash=sum(sales,x=>Array.isArray(x.payments)?x.payments.filter(p=>p.account==="Cash").reduce((a,p)=>a+p.amount,0):(x.method==="Cash"?(x.paid??x.total):0));
  const income=sum(suite.cashbook.filter(x=>x.kind==="income"&&x.account==="Cash"),x=>x.amount);
  const expenses=sum(suite.cashbook.filter(x=>x.kind==="expense"&&x.account==="Cash"),x=>x.amount);
  const supplierPurchases=sum(suite.purchases.filter(x=>(x.method||"Cash")==="Cash"),x=>x.paid);
@@ -498,11 +502,12 @@ export function cashMovementsForDay(suite, sales, date) {
  const collections=sum(suite.customerLedger.filter(x=>x.kind==="collection"&&(x.account||"Cash")==="Cash"),x=>x.amount);
  const onlinePrepaid=sum(suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&x.status!=="Cancelled"&&x.account==="Cash"),x=>x.paid);
  const cod=sum(suite.codSettlements.filter(x=>x.account==="Cash"),x=>x.net);
+ const exchangeNet=sum((suite.exchanges||[]).filter(x=>x.account==="Cash"),x=>x.balance);
  const transferIn=sum(suite.transfers.filter(x=>x.to==="Cash"),x=>x.amount);
  const transferOut=sum(suite.transfers.filter(x=>x.from==="Cash"),x=>x.amount);
- const net=saleCash+income+collections+onlinePrepaid+cod+transferIn-
+ const net=saleCash+income+collections+onlinePrepaid+cod+exchangeNet+transferIn-
    expenses-supplierPurchases-supplierSettlements-refunds-transferOut;
- return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,collections,onlinePrepaid,cod,transferIn,transferOut,net};
+ return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,collections,onlinePrepaid,cod,exchangeNet,transferIn,transferOut,net};
 }
 export function recordCashClose(suite,sales,details) {
  const date=toDay(details.date);
