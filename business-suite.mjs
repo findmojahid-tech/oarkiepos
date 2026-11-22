@@ -9,9 +9,10 @@ import {
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice, INVOICE_FORMATS, invoiceNumber} from "./invoice-render.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
+import {calculateAdvancedSale,recordAdvancedSale} from "./advanced-sale.mjs";
 
 const TABS = [
-  ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
+  ["overview","Overview"],["checkout","POS Counter"],["advanced","Advanced Checkout"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
   ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
   ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
@@ -21,6 +22,7 @@ const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
 const NAV_PATHS = {
  overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
  checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
+ advanced:"M3 5h18v13H3zM7 10h10m-10 4h7",
  orders:"M7 3h10l4 4v14H3V3h4zm-1 8h12m-12 4h12",
  invoices:"M4 3h13l4 4v14H4zM8 12h9m-9 4h9",
  catalog:"M4 7l8-4 8 4v10l-8 4-8-4V7zm0 0 8 4 8-4m-8 4v10",
@@ -54,6 +56,8 @@ shadow.append(app);
 let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 let invoiceFormat="invoice", printDialogOpen=false;
+let advancedCart=[],advancedSearch="",advancedDraft={discount:"0",vatRate:"0",shipping:"0",customerId:"",cashierId:"",payments:{}};
+let advancedRequestId=crypto.randomUUID();
 let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 const date = ts => new Date(ts).toLocaleString("en-BD",{timeZone:"Asia/Dhaka",dateStyle:"medium",timeStyle:"short"});
@@ -689,7 +693,7 @@ function imageReport(){
 
 function content() {
   if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="restore-welcome">'+restoreForm()+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
-  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():tab==="backups"?backups():reports();
+  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="advanced"?advancedCheckout():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():tab==="backups"?backups():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
