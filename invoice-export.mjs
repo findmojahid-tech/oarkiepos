@@ -1,10 +1,27 @@
 /* High-resolution, dependency-free PNG export with the same document data and
  * hierarchy as the print templates; physical dimensions remain the print CSS's job. */
-import {amountText,qtyText} from "./business-core.mjs";
+import {amountText,qtyText,CODE39} from "./business-core.mjs";
 const t=x=>String(x??"");
 const money=amountText;
 const dt=x=>new Date(x).toLocaleString("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Dhaka"});
 const prefix=(sale,s)=>((t(s.prefix||"INV").toUpperCase().replace(/[^A-Z0-9-]/g,"").slice(0,8)||"INV")+"-"+String(sale.serial).padStart(5,"0"));
+function drawCode39(c,value,x,y,width,height){
+ const str="*"+t(value).toUpperCase()+"*",bars=[];
+ let unit=0;
+ for(const ch of str){
+   const pattern=CODE39[ch];
+   if(!pattern)return;
+   for(let i=0;i<9;i++){
+     const w=pattern[i]==="w"?3:1;
+     if(i%2===0)bars.push([unit,w]);
+     unit+=w;
+   }
+   unit+=1;
+ }
+ const barWidth=width/unit;
+ c.fillStyle="#111";
+ for(const [start,w]of bars)c.fillRect(x+start*barWidth,y,Math.max(.55,w*barWidth),height);
+}
 export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice"){
  if(!shop||!sale||!Array.isArray(sale.lines)||!sale.lines.length)throw new Error("Select a saved receipt.");
  if(!["invoice","challan","thermal58","thermal80"].includes(type))throw new Error("Unknown invoice type.");
@@ -67,7 +84,8 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
   text(sale.method||"Cash",margin+12,y,"20px Arial");text(money(sale.total),W-margin-12,y,"bold 21px Arial","#111","right");y+=58;
   text("Total Paid",margin,y,"bold 20px Arial");text(money(sale.paid??sale.total),W-margin,y,"bold 21px Arial","#111","right");
   if(refund){y+=38;text("Later refunds",margin,y,"19px Arial");text(money(refund),W-margin,y,"bold 19px Arial","#111","right");}
-  text(fit(s.footer||"Thank you for shopping.",inner,"18px Arial"),W/2,Math.min(H-35,y+63),"18px Arial","#555","center");
+  drawCode39(c,prefix(sale,s),margin+inner*.12,y+30,inner*.76,40);
+  text(fit(s.footer||"Thank you for shopping.",inner,"18px Arial"),W/2,Math.min(H-35,y+100),"18px Arial","#555","center");
  }else{
   text(challan?"DELIVERY CHALLAN":"INVOICE",W-margin,95,"bold 39px Arial","#111","right");
   text(fit(shop.name,inner*0.66,"bold 30px Arial"),W-margin,136,"bold 30px Arial","#111","right");
@@ -85,7 +103,8 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
   text(challan?"Total items: "+sale.lines.length:"Prepared: "+(s.author||"Cashier"),xB+17,top+117,"17px Arial");
   text(challan?"Total Qty: "+qtyText(sale.lines.reduce((v,l)=>v+l.qty,0)):"Status: CONFIRMED",xB+17,top+149,"17px Arial");
   text(challan?"CHALLAN NO":"INVOICE NO",xC+inner*.13,top+37,"bold 18px Arial","#111","center");
-  text(prefix(sale,s),xC+inner*.13,top+120,"bold 21px monospace","#111","center");
+  drawCode39(c,prefix(sale,s),xC+8,top+65,inner*.26-16,48);
+  text(prefix(sale,s),xC+inner*.13,top+148,"bold 21px monospace","#111","center");
   let y=522;
   rect(margin,y,inner,44,"#111",null);text("#",margin+13,y+29,"bold 18px Arial","#fff");
   text("PRODUCT DESCRIPTION",margin+57,y+29,"bold 17px Arial","#fff");
