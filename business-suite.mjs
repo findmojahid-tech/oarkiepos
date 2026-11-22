@@ -57,7 +57,7 @@ shadow.append(app);
 let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 let invoiceFormat="invoice", printDialogOpen=false;
-let advancedCart=[],advancedSearch="",advancedDraft={discount:"0",vatRate:"0",shipping:"0",customerId:"",cashierId:"",payments:{}};
+let advancedCart=[],advancedSearch="",advancedDraft={discount:"0",vatRate:"0",shipping:"0",cashTendered:"",customerId:"",cashierId:"",payments:{}};
 let advancedRequestId=crypto.randomUUID();
 let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
 const safe = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
@@ -268,7 +268,9 @@ function advancedSummary(){
  const shipping=Math.round((Number(advancedDraft.shipping)||0)*100);
  const total=Math.max(0,subtotal-discount+vat+shipping);
  const paid=ACCOUNTS.reduce((sum,k)=>sum+Math.round((Number(advancedDraft.payments[k])||0)*100),0);
- return {items,subtotal,discount,vat,shipping,total,paid,due:Math.max(0,total-paid)};
+ const cashApplied=Math.round((Number(advancedDraft.payments.Cash)||0)*100);
+ const tender=advancedDraft.cashTendered===""?cashApplied:Math.round((Number(advancedDraft.cashTendered)||0)*100);
+ return {items,subtotal,discount,vat,shipping,total,paid,due:Math.max(0,total-paid),change:Math.max(0,tender-cashApplied)};
 }
 function advancedCheckout(){
  const s=suite(), q=advancedSearch.toLowerCase().trim();
@@ -312,13 +314,14 @@ function advancedCheckout(){
    '<div><span>'+safe(label)+'</span><strong>'+amountText(value)+'</strong></div>').join("")+
   '<div class="adv-grand"><span>Grand total</span><strong>'+amountText(x.total)+'</strong></div>'+
   '<div><span>Payments entered</span><strong>'+amountText(x.paid)+'</strong></div>'+
-  '<div><span>Remaining / customer due</span><strong>'+amountText(x.due)+'</strong></div></div>'+
+  '<div><span>Remaining / customer due</span><strong>'+amountText(x.due)+'</strong></div>'+
+  (x.change?'<div><span>Cash change to return</span><strong>'+amountText(x.change)+'</strong></div>':"")+'</div>'+
   select("Customer","customerId",customers,advancedDraft.customerId,'data-adv-draft="customerId"')+
   select("Cashier (recording only)","cashierId",staff,advancedDraft.cashierId,'data-adv-draft="cashierId"')+
   '<div class="adv-payments"><div class="adv-payments-head"><strong>Payment breakdown</strong>'+button("Set exact cash","adv-exact-cash","quiet")+'</div>'+
   '<div class="adv-payment-grid">'+ACCOUNTS.map(account=>
    field(account+" ৳","payment-"+account,"number",advancedDraft.payments[account]||0,'min="0" step="0.01" data-adv-payment="'+safe(account)+'"')
-  ).join("")+'</div></div>'+
+  ).join("")+'</div>'+field("Cash tendered / received ৳","cashTendered","number",advancedDraft.cashTendered,'min="0" step="0.01" data-adv-draft="cashTendered"')+'</div>'+
   '<p class="hint">A remaining balance requires a registered customer and is posted to their ledger. Enter only money actually received.</p>'+
   '<div class="adv-submit">'+submit("Complete sale & save invoice")+'</div>'+
   '</aside></form>';
@@ -326,12 +329,12 @@ function advancedCheckout(){
 async function submitAdvancedSale(form){
  const values=Object.fromEntries(new FormData(form).entries());
  const draft={...advancedDraft,discount:values.discount,vatRate:values.vatRate,shipping:values.shipping,
-   customerId:values.customerId,cashierId:values.cashierId,payments:Object.fromEntries(ACCOUNTS.map(a=>[a,values["payment-"+a]||0]))};
+   customerId:values.customerId,cashierId:values.cashierId,cashTendered:values.cashTendered,payments:Object.fromEntries(ACCOUNTS.map(a=>[a,values["payment-"+a]||0]))};
  const items=advancedCart.map(row=>({productId:row.id,quantity:row.quantity,tier:row.tier,discount:row.discount||0}));
  const saved=await recordAdvancedSale(shop.shop.id,{...draft,items,requestId:advancedRequestId});
  await load();
  selectedSale=saved.id;
- advancedCart=[];advancedDraft={discount:"0",vatRate:"0",shipping:"0",customerId:"",cashierId:"",payments:{}};
+ advancedCart=[];advancedDraft={discount:"0",vatRate:"0",shipping:"0",cashTendered:"",customerId:"",cashierId:"",payments:{}};
  advancedRequestId=crypto.randomUUID();
  invoiceFormat="invoice";printDialogOpen=false;tab="invoices";
  needReload=true;flash="Saved invoice "+invoiceNumber(saved)+". POS stock and customer ledger have been updated; reload the barcode POS before the next sale.";
@@ -977,6 +980,7 @@ app.addEventListener("click",async event=>{
   if(action==="adv-exact-cash"){
     const total=advancedSummary().total;
     advancedDraft.payments={Cash:(total/100).toFixed(2)};
+    advancedDraft.cashTendered=(total/100).toFixed(2);
     render();return;
   }
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
