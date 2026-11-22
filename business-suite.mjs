@@ -1,7 +1,7 @@
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
-  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn, recordExchange,
+  mutateShop, requireName, requirePositiveAmount, recordPurchase, recordReturn, recordExchange, assignSaleToStaff,
   recordPurchaseReturn, code39Svg, ACCOUNTS, recordStaff, checkStaffIn, checkStaffOut, recordPayroll, accountMovement, recordTransfer, toDay, toMonth,
   ONLINE_CHANNELS, ONLINE_STATUS, COURIERS, createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose
@@ -437,6 +437,11 @@ function staff() {
    field("Paid now ৳","paid","number",0,'min="0" step="0.01" required')+
    select("Paid from","account",ACCOUNTS.map(a=>[a,a]))+
    submit("Record payroll")+'</form>';
+ const attribution=(!active.length||!sales.length)?foot("Add staff and a saved POS sale to attribute revenue."):'<form data-form="salesAttribution" class="form-grid">'+
+   select("Saved invoice","saleId",sales.slice(0,300).map(x=>[x.id,"#"+x.serial+" · "+amountText(x.total)]))+
+   select("Employee","staffId",active.map(x=>[x.id,x.name]))+
+   submit("Attribute invoice to staff")+'</form>';
+ const attributionRows=s.salesAttribution.slice(0,60).map(x=>["#"+x.saleSerial,safe(s.staff.find(e=>e.id===x.staffId)?.name||"Unknown"),safe(date(x.updatedAt||x.at))]);
  const unpaid=s.payroll.filter(x=>payrollOutstanding(s,x.id)>0);
  const settlement=!unpaid.length?foot("No outstanding salary payments. Record payroll first."):'<form data-form="payrollPayment" class="form-grid">'+
    select("Employee / salary month","payrollId",unpaid.map(x=>[x.id,(s.staff.find(e=>e.id===x.staffId)?.name||"Employee")+" · "+x.month+" · "+amountText(payrollOutstanding(s,x.id))+" due"]))+
@@ -449,6 +454,8 @@ function staff() {
  const installmentRows=s.payrollPayments.slice(0,40).map(x=>[safe(date(x.at)),safe(s.staff.find(e=>e.id===x.staffId)?.name||"—"),amountText(x.amount),safe(x.account),safe(x.reference||"—")]);
  return '<div class="two">'+box("New employee",add)+box("Attendance",attend)+'</div>'+
    box("Staff directory",rows(["Name","Role","Phone","Monthly salary","Status"],rowsStaff))+
+   box("Attribute POS invoices to staff",attribution,"Manual attribution of existing receipts only. Staff identification is not an authenticated cashier login.")+
+   box("Staff sales assignments",rows(["Invoice","Employee","Assigned on"],attributionRows))+
    '<div class="two">'+box("Payroll",payroll,"Monthly pay less deductions plus bonus; recorded payments also enter the cashbook once.")+
    box("Recent attendance",rows(["Date","Employee","Check in","Check out"],rowsAttendance))+'</div>'+
    '<div class="two">'+box("Pay outstanding salaries",settlement,"Supports partial salary payments. Each payment posts to the selected account exactly once.")+
@@ -812,6 +819,9 @@ async function handleForm(form) {
       recordCashClose(s,sales,f);
     } else if(type==="staff") {
       recordStaff(s,f);
+    } else if(type==="salesAttribution") {
+      const receipt=sales.find(x=>x.id===f.saleId);
+      assignSaleToStaff(s,receipt,f.staffId);
     } else if(type==="attendance") {
       if(f.action==="in")checkStaffIn(s,f.staffId,f.date);
       else if(f.action==="out")checkStaffOut(s,f.staffId,f.date);
