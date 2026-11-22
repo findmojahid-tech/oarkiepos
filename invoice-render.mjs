@@ -201,6 +201,12 @@ export function drawInvoiceImage(shop,sale,settings={},refund=0,options={}){
    y+=88;
    if(f.kind==="challan"){
      write("Total Items",W*.64,y,17);write(lines.length,W-pad,y,17,true,"right");y+=42;write("Total Quantity",W*.64,y,18,true);write(qty(qtySum(lines)),W-pad,y,18,true,"right");
+   }else if(f.kind==="return"){
+     write("RETURN MEMO",pad+9,y,16,true);
+     write("Original invoice: "+m.number,pad+9,y+28,14);
+     write("Returned items",W*.67,y,17);write(lines.length,W-pad,y,17,true,"right");
+     y+=45;write("REFUND RECORDED",W*.67,y,19,true);
+     write(money(Number.isFinite(refund)?refund:0),W-pad,y,19,true,"right");
    }else{
      write("REMARKS & NOTES",pad+9,y,16,true);write(m.remarks||"—",pad+9,y+28,14);
      write("Subtotal",W*.67,y,17);write(money(sale.subtotal??sale.total),W-pad,y,17,true,"right");
