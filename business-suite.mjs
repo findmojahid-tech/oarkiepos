@@ -21,6 +21,7 @@ const TABS = [
 ];
 const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
 if(!WORKSPACE_MODE){const posMono=document.createElement("link");posMono.rel="stylesheet";posMono.href="/pos-monochrome.css";document.head.append(posMono);}
+if(!WORKSPACE_MODE){const invLink=document.createElement("a");invLink.href="/?view=invoices";invLink.className="pos-invoice-shortcut";invLink.textContent="Invoice Studio";document.body.append(invLink);}
 const NAV_PATHS = {
  overview:"M3 13h8V3H3zm10 8h8V3h-8zM3 21h8v-6H3z",
  checkout:"M4 7h16M4 12h16M4 17h16M6 4v16m12-16v16",
@@ -54,7 +55,7 @@ const invoiceCss=document.createElement("link");invoiceCss.rel="stylesheet";invo
 const monochromeCss=document.createElement("link");monochromeCss.rel="stylesheet";monochromeCss.href="/oarkie-monochrome.css";shadow.append(monochromeCss);
 const app = document.createElement("div");
 shadow.append(app);
-let opened = WORKSPACE_MODE, busy = false, tab = "overview", shop = null, sales = [], shops = [];
+let opened = WORKSPACE_MODE, busy = false, tab = (WORKSPACE_MODE && TABS.some(x=>x[0]===new URLSearchParams(location.search).get("view"))?new URLSearchParams(location.search).get("view"):"overview"), shop = null, sales = [], shops = [];
 let flash = "", error = "", needReload = false, selectedSale = "";
 let reportId="sales-register",reportSearch="",reportFrom="",reportTo="";
 let invoiceTemplate="invoice",invoicePopup=false,invoicePrinting=false;
