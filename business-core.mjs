@@ -503,6 +503,7 @@ export function cashMovementsForDay(suite, sales, date) {
 }
 export function recordCashClose(suite,sales,details) {
  const date=toDay(details.date);
+ if(date>dayKey(Date.now()))throw new Error("Cannot close a future business day.");
  if(suite.cashClosings.some(x=>x.date===date))throw new Error("Cash closing for this date already exists.");
  const opening=cents(details.opening||0);
  const counted=cents(details.counted);
