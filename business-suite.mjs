@@ -10,6 +10,7 @@ import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice, INVOICE_FORMATS, invoiceNumber} from "./invoice-render.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 import {calculateAdvancedSale,recordAdvancedSale} from "./advanced-sale.mjs";
+import {buildXlsx} from "./report-excel.mjs";
 
 const TABS = [
   ["overview","Overview"],["checkout","POS Counter"],["advanced","Advanced Checkout"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
@@ -714,7 +715,7 @@ function reports(){
  const th='<tr>'+report.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr>';
  const body=report.rows.slice(0,150).map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join("")+'</tr>').join("");
  const preview='<div class="table-wrap"><table class="report-preview"><thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
- const nav='<div class="report-actions">'+button("Export Excel-compatible CSV","report-csv","primary")+
+ const nav='<div class="report-actions">'+button("Download Excel .xlsx","report-xlsx","primary")+button("Export CSV","report-csv","secondary")+
    button("Print report","report-print","secondary")+button("Download report image","report-png","secondary")+'</div>';
  return metrics+box("Business report explorer",choice+filter+
    '<div class="report-heading"><div><strong>'+safe(report.name)+'</strong><small>'+safe(report.section)+' · '+num(report.rows.length)+' matching rows</small></div>'+nav+'</div>'+
@@ -727,6 +728,12 @@ function reports(){
 }
 function reportFilename(suffix){
  return "oarkieos-"+reportId+"-"+bdDate(Date.now())+suffix;
+}
+function reportToXlsx(){
+ const report=currentReport();
+ const data=buildXlsx(report.name,report.columns,report.rows);
+ download(reportFilename(".xlsx"),new Blob([data],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+ flash="Excel workbook downloaded with numeric values preserved.";render();
 }
 function reportToCsv(){
  const r=currentReport(),content=csv([r.columns,...r.rows]);
@@ -1002,6 +1009,7 @@ app.addEventListener("click",async event=>{
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
   if(action==="sms-export"){downloadReminders();return;}
+  if(action==="report-xlsx"){try{reportToXlsx();error="";}catch(e){error=e.message||String(e);render();}return;}
   if(action==="report-csv"){reportToCsv();return;}
   if(action==="report-print"){try{printReport();error="";}catch(e){error=e.message||String(e);render();}return;}
   if(action==="report-png"){try{imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
