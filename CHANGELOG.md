@@ -1,5 +1,17 @@
 # OarkieOS Changelog
 
+## v3.2.0-beta.1 — Black-and-white POS, invoices & operational checkout
+
+- Rebuilt Invoice Studio with screenshot-reference A4 invoice/challan layouts, monochrome thermal receipts, return memos and real barcode.
+- Added print modal with printer animation, document template switching, export PNG, native share and per-business logo/branch/signature branding.
+- Reworked Workspace and original legacy POS UI palettes to black and white while leaving product photos unchanged.
+- Added invoice-linked product exchange workflow with stock adjustments and payment-difference records.
+- Added advanced checkout with retail/wholesale, item/invoice discount, VAT, shipping, split payments, cashier attribution and customer credit — preserving existing IndexedDB business data and original POS counter.
+- Extended legacy receipt parser to accept Split, Due and Bank payment entries without changing the original checkout choices.
+- Reporting expanded from 77 to 83 data-backed report types, with genuine XLSX Excel exports in addition to CSV, print and PNG.
+
+**Release status:** source branch ready for review and tests; Vercel deployment daily quota currently prevents publishing the latest commit. Physical print and scanner tests still pending.
+
 ## v3.1.0-beta.1 — Reliability, backup restore & daily settlement (2026-11-22)
 
 - Added safe full-backup validation and non-destructive restore-as-new-business UI, including fresh browser support.
