@@ -55,6 +55,7 @@ export function invoiceMarkup(shop,sale,settings={},refund=0,options={}){
      unit:original.unit||"each",qty:x.qty,price:original.price||0,amount:x.refund};
  }):sale.lines;
  const returned=Number.isFinite(refund)?Math.max(0,refund):0;
+ const paymentRows=Array.isArray(sale.payments)?sale.payments.map(p=>amountRow(p.account,money(p.amount))).join(""):"";
  const quantity=qty(qtySum(lines));
  if(f.kind==="thermal"){
    const rows=lines.map(l=>'<tr><td><strong>'+e(l.name)+'</strong><small>'+e(qty(l.qty))+' × '+e(money(l.price))+'</small></td><td>'+e(qty(l.qty))+'</td><td class="align-right">'+e(money(l.amount))+'</td></tr>').join("");
@@ -69,8 +70,10 @@ export function invoiceMarkup(shop,sale,settings={},refund=0,options={}){
      '<table class="print-items thermal-items"><thead><tr><th>ITEM</th><th>QTY</th><th class="align-right">AMOUNT</th></tr></thead><tbody>'+rows+'</tbody></table>'+
      '<div class="thermal-summary">'+amountRow("Subtotal ("+quantity+" items)",money(sale.subtotal??sale.total))+
        (sale.discount?amountRow("Discount","− "+money(sale.discount)):"")+
+       (sale.tax?amountRow("VAT",money(sale.tax)):"")+
+       (sale.shipping?amountRow("Shipping",money(sale.shipping)):"")+
        amountRow("THIS BILL",money(sale.total),true)+
-       '<div class="thermal-payment"><h4>PAYMENT</h4>'+amountRow(m.method,money(m.paid))+
+       '<div class="thermal-payment"><h4>PAYMENT</h4>'+(paymentRows||amountRow(m.method,money(m.paid)))+
        amountRow("Total Paid",money(m.paid))+
        (m.due?amountRow("Due",money(m.due)):"")+
        (sale.method==="Cash"&&Number.isInteger(sale.change)?amountRow("Change",money(sale.change)):"")+'</div>'+
@@ -94,8 +97,9 @@ export function invoiceMarkup(shop,sale,settings={},refund=0,options={}){
     (sale.discount?amountRow("Discount","− "+money(sale.discount)):"")+
     (sale.tax?amountRow("VAT",money(sale.tax)):"")+
     (sale.shipping?amountRow("Shipping",money(sale.shipping)):"")+
-    amountRow("THIS BILL",money(sale.total),true)+
+    amountRow("THIS BILL",money(sale.total),true)+paymentRows+
     amountRow(returnDoc?"Refund recorded":"Paid",money(returnDoc?returned:m.paid))+
+    (sale.method==="Cash"&&sale.change?amountRow("Change",money(sale.change)):"")+
     amountRow("Due",money(m.due));
  const notes=challan?'<p class="delivery-note">Goods received in satisfactory condition.</p>':
     '<div class="print-notes"><h4>REMARKS & NOTES</h4><p>'+e(m.remarks||"—")+'</p>'+
