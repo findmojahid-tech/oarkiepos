@@ -1056,8 +1056,20 @@ app.addEventListener("change",async event=>{
 });
 
 app.addEventListener("input",event=>{
- if(event.target.matches('input[data-advanced-search]')){
-   advancedSearch=event.target.value;
+ const input=event.target;
+ if(!input.matches('input[data-advanced-search],input[data-adv-field],input[data-adv-draft],input[data-adv-payment]'))return;
+ const name=input.name,position=(()=>{try{return input.selectionStart}catch{return null}})();
+ if(input.matches('input[data-advanced-search]'))advancedSearch=input.value;
+ else if(input.matches('input[data-adv-field]')){
+   const item=advancedCart.find(x=>x.id===input.dataset.advId);
+   if(item)item[input.dataset.advField]=input.value;
+ }else if(input.matches('input[data-adv-draft]'))advancedDraft[input.dataset.advDraft]=input.value;
+ else if(input.matches('input[data-adv-payment]'))advancedDraft.payments[input.dataset.advPayment]=input.value;
+ render();
+ const replacement=[...app.querySelectorAll("input")].find(x=>x.name===name);
+ if(replacement){
+   replacement.focus();
+   try{if(position!==null)replacement.setSelectionRange(position,position);}catch{}
  }
 });
 app.addEventListener("keydown",event=>{
