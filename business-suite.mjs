@@ -277,8 +277,8 @@ function advancedCheckout(){
  const productCards=listed.map(p=>{
   const stock=p.stock===null?"Stock not tracked":qtyText(p.stock)+" "+(p.unit==="each"?"pcs":p.unit);
   const disabled=p.stock!==null&&p.stock<=0?" disabled":"";
-  const picture=typeof p.imageDataUrl==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(p.imageDataUrl)?
-   '<img src="'+safe(p.imageDataUrl)+'" alt="">':'<span class="adv-product-initial">'+safe(p.name.slice(0,1).toUpperCase())+'</span>';
+  const picture=typeof p.image==="string"&&/^data:image\/(png|jpeg|webp);base64,/.test(p.image)?
+   '<img src="'+safe(p.image)+'" alt="">':'<span class="adv-product-initial">'+safe(p.name.slice(0,1).toUpperCase())+'</span>';
   return '<button type="button" data-action="adv-add" data-id="'+safe(p.id)+'" class="adv-product"'+disabled+'>'+
     '<div class="adv-photo">'+picture+'</div><strong>'+safe(p.name)+'</strong><small>'+safe(p.sku||"No SKU")+'</small>'+
     '<div class="adv-product-footer"><span>'+amountText(advancedPrice(p))+'</span><em>'+safe(stock)+'</em></div></button>';
