@@ -8,7 +8,7 @@ const safeName=value=>String(value??"").trim().slice(0,120);
 export function calculateAdvancedSale(state,details) {
  if(!state||!Array.isArray(state.products))throw new Error("Business catalog missing.");
  const items=Array.isArray(details.items)?details.items:[];
- if(!items.length||items.length>100)throw new Error("Add between 1 and 100 items.");
+ if(!items.length||items.length>80)throw new Error("Add between 1 and 80 items.");
  const s=ensureSuite(state.backOffice),seen=new Set();
  const lines=items.map(item=>{
   if(seen.has(item.productId))throw new Error("Duplicate product line. Edit the quantity instead.");
@@ -44,6 +44,7 @@ export function calculateAdvancedSale(state,details) {
  const customer=details.customerId?s.customers.find(x=>x.id===details.customerId):null;
  if(details.customerId&&!customer)throw new Error("Customer record missing.");
  if(due>0&&!customer)throw new Error("Credit sales need a registered customer.");
+ if(customer&&customer.name.length>80)throw new Error("Customer name exceeds the legacy receipt limit (80 characters).");
  const cashierId=String(details.cashierId||"");
  const employee=cashierId?s.staff.find(x=>x.id===cashierId&&x.active):null;
  if(cashierId&&!employee)throw new Error("Selected staff record is inactive or missing.");
@@ -76,7 +77,7 @@ export async function recordAdvancedSale(shopId,details){
     }
     const serial=st.shop.nextReceipt,at=Date.now();
     const sale={
-      shop:shopId,id:makeId(),serial,created:at,mode:"Counter",table:null,
+      shop:shopId,id:makeId(),serial,created:at,shopName:st.shop.name,mode:"Counter",table:"",
       source:"Advanced Checkout",customer:result.customer,customerId:result.customerId,
       cashier:result.cashier,cashierId:result.cashierId,
       subtotal:result.subtotal,discount:result.discount,tax:result.tax,vatRate:result.vatRate,
