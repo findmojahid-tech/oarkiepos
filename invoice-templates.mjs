@@ -1,0 +1,61 @@
+import {amountText,qtyText,code39Svg} from "./business-core.mjs";
+export const INVOICE_TYPES=[["invoice","A4 Invoice"],["challan","Delivery Challan"],["thermal58","58mm Receipt"],["thermal80","80mm Receipt"]];
+export const escapeInvoice=x=>String(x??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
+const e=escapeInvoice,fmt=amountText;
+const dt=v=>new Date(v).toLocaleString("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Dhaka"});
+const identity=(sale,s={})=>(String(s.prefix||"INV").toUpperCase().replace(/[^A-Z0-9-]/g,"").slice(0,8)||"INV")+"-"+String(sale.serial).padStart(5,"0");
+const qty=l=>qtyText(l.qty)+" "+({each:"Pcs",kg:"Kg",liter:"L",hour:"Hrs",session:"Sessions"}[l.unit]||l.unit||"Pcs");
+const brand=(shop,s)=>'<div class="print-brand">'+
+ (s.logoDataUrl&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s.logoDataUrl)&&s.logoDataUrl.length<300000?'<img src="'+e(s.logoDataUrl)+'" alt="Logo">':'<div class="brand-letter">'+e(String(shop.name||"O").slice(0,1))+'</div>')+
+ '<div class="brand-details"><h2>'+e(shop.name)+(s.branch?' ('+e(s.branch)+')':'')+'</h2>'+
+ (s.address?'<p>'+e(s.address)+'</p>':'')+(s.phone?'<p>Tel: '+e(s.phone)+'</p>':'')+'</div></div>';
+const table=(sale,challan)=>'<table class="invoice-items"><thead><tr><th>#</th><th>PRODUCT DESCRIPTION</th><th>QTY</th>'+(challan?'':'<th>PRICE</th><th>AMOUNT</th>')+'</tr></thead><tbody>'+
+ sale.lines.map((l,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+e(l.name)+'</b>'+(l.sku?'<small>SKU: '+e(l.sku)+'</small>':'')+'</td><td>'+e(qty(l))+'</td>'+(challan?'':'<td>'+fmt(l.price)+'</td><td>'+fmt(l.amount)+'</td>')+'</tr>').join("")+'</tbody></table>';
+const signatures=s=>'<div class="doc-signatures"><div>RECEIVED BY</div><div><b>'+e(s.author||"CASHIER")+'</b><span>PREPARED / DELIVERED BY</span></div><div><b>'+e(s.authorized||"AUTHORIZED")+'</b><span>AUTHORIZED</span></div></div>';
+function a4(shop,sale,s,refund,challan){
+ const code=identity(sale,s),totalQty=sale.lines.reduce((sum,l)=>sum+l.qty,0),items=sale.lines.length;
+ const totalBlock=challan?'<div class="amounts"><div><span>Total item(s)</span><b>'+items+'</b></div><div class="amount-highlight"><strong>Total Quantity</strong><strong>'+e(qtyText(totalQty))+'</strong></div></div>':
+ '<div class="totals-body"><div><b>Total Qty:</b> '+e(qtyText(totalQty))+'<p><b>Payment:</b> '+e(sale.method||"Cash")+'</p>'+
+ '<div class="notes"><b>REMARKS & NOTES</b><p>'+e(sale.notes||s.notes||"")+'</p></div></div>'+
+ '<div class="amounts"><div><span>Subtotal</span><b>'+fmt(sale.subtotal??sale.total)+'</b></div>'+
+ (sale.discount?'<div><span>Discount</span><b>−'+fmt(sale.discount)+'</b></div>':'')+
+ (sale.vat?'<div><span>VAT</span><b>'+fmt(sale.vat)+'</b></div>':'')+
+ (sale.shipping?'<div><span>Shipping</span><b>'+fmt(sale.shipping)+'</b></div>':'')+
+ '<div class="amount-highlight"><strong>THIS BILL</strong><strong>'+fmt(sale.total)+'</strong></div>'+
+ '<div><span>Paid</span><b>'+fmt(sale.paid??sale.total)+'</b></div><div><span>Due</span><b>'+fmt(Math.max(0,sale.total-(sale.paid??sale.total)))+'</b></div>'+
+ (refund?'<div><span>Later refunds</span><b>'+fmt(refund)+'</b></div>':'')+'</div></div>';
+ return '<article class="oarkie-print a4-document">'+
+ '<header class="a4-head">'+brand(shop,s)+'<h1>'+(challan?'DELIVERY CHALLAN':'INVOICE')+'</h1></header>'+
+ '<div class="document-details"><div><h3>'+(challan?'DELIVER TO':'BILL TO')+'</h3><b>'+e(sale.customer||"Walk-in Customer")+'</b></div>'+
+ '<div><h3>'+(challan?'CHALLAN DETAILS':'INVOICE DETAILS')+'</h3><p>Date: <b>'+e(dt(sale.created))+'</b></p>'+
+ (challan?'<p>Total items: <b>'+items+'</b></p><p>Total qty: <b>'+e(qtyText(totalQty))+'</b></p>':
+ '<p>Created by: <b>'+e(s.author||"CASHIER")+'</b></p><p>Sale status: <b>CONFIRMED</b></p>')+'</div>'+
+ '<div class="document-number"><h3>'+(challan?'CHALLAN':'INVOICE')+' NO</h3>'+
+ '<div class="barcode">'+code39Svg(code)+'</div><b>'+e(code)+'</b></div></div>'+
+ table(sale,challan)+totalBlock+signatures(s)+
+ '<footer class="doc-footer">'+e(s.footer||"Thank you for shopping.")+'<span>Printed '+e(dt(Date.now()))+' by '+e(s.author||"CASHIER")+'</span></footer></article>';
+}
+function thermal(shop,sale,s,refund,paper){
+ const code=identity(sale,s),totalQty=sale.lines.reduce((sum,l)=>sum+l.qty,0);
+ return '<article class="oarkie-print thermal-receipt '+paper+'"><div class="thermal-brand">'+brand(shop,s)+'</div>'+
+ '<div class="dash"></div><h3>SALES RECEIPT</h3><h2>'+e(code)+'</h2>'+
+ '<div class="thermal-facts"><div>Date: <b>'+e(dt(sale.created))+'</b></div><div>Cashier: <b>'+e(s.author||"CASHIER")+'</b></div></div>'+
+ '<div class="dash"></div><div class="thermal-customer"><b>CUSTOMER</b><p>'+e(sale.customer||"Walk-in Customer")+'</p></div>'+
+ '<div class="thermal-head"><b>ITEM</b><b>QTY</b><b>AMOUNT</b></div>'+
+ sale.lines.map(l=>'<div class="thermal-item"><div><b>'+e(l.name)+'</b><b>'+fmt(l.amount)+'</b></div><small>'+e(qty(l))+' × '+fmt(l.price)+(l.sku?' · '+e(l.sku):'')+'</small></div>').join("")+
+ '<div class="dash"></div><div class="thermal-row"><span>Subtotal ('+e(qtyText(totalQty))+' items)</span><b>'+fmt(sale.subtotal??sale.total)+'</b></div>'+
+ (sale.discount?'<div class="thermal-row"><span>Discount</span><b>−'+fmt(sale.discount)+'</b></div>':'')+
+ (sale.vat?'<div class="thermal-row"><span>VAT</span><b>'+fmt(sale.vat)+'</b></div>':'')+
+ (sale.shipping?'<div class="thermal-row"><span>Shipping</span><b>'+fmt(sale.shipping)+'</b></div>':'')+
+ '<div class="thermal-grand"><b>THIS BILL</b><b>'+fmt(sale.total)+'</b></div>'+
+ '<div class="dash"></div><div class="thermal-payment"><b>PAYMENT</b><div class="thermal-row"><span>'+e(sale.method||"Cash")+'</span><b>'+fmt(sale.total)+'</b></div>'+
+ '<div class="thermal-row"><b>Total Paid</b><b>'+fmt(sale.paid??sale.total)+'</b></div>'+
+ (refund?'<div class="thermal-row"><span>Later refunds</span><b>'+fmt(refund)+'</b></div>':'')+'</div>'+
+ '<div class="barcode">'+code39Svg(code)+'</div><p class="thermal-footer">'+e(s.footer||"Thank you for shopping.")+'</p></article>';
+}
+export function renderInvoiceTemplate(shop,sale,settings={},refund=0,type="invoice"){
+ if(!shop||!sale||!Array.isArray(sale.lines)||!sale.lines.length||!Number.isInteger(sale.serial))throw new Error("Choose a valid saved receipt.");
+ if(type==="invoice"||type==="challan")return a4(shop,sale,settings,refund,type==="challan");
+ if(type==="thermal58"||type==="thermal80")return thermal(shop,sale,settings,refund,type);
+ throw new Error("Unknown invoice template.");
+}
