@@ -4,7 +4,8 @@ import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
   recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
-  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod
+  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
+  payrollOutstanding, recordPayrollPayment
 } from "../business-core.mjs";
 
 function fixture() {
@@ -183,4 +184,29 @@ test("RTO damages do not add stock and prepaid orders cannot cancel with funds",
   assert.equal(rto.rtoDisposition,"Damaged");
   assert.equal(x.state.products[0].stock,1000);
   assert.equal(remainingCod(x.suite,rto.id),0);
+});
+
+test("payroll installment payments update outstanding and cashbook exactly once",()=>{
+ const st=blankSuite(),employee=recordStaff(st,{name:"Kamal Hasan",role:"Cashier",salary:20000});
+ const payroll=recordPayroll(st,{staffId:employee.id,month:"2026-11",bonus:1000,deduction:500,paid:4000,account:"Cash"});
+ assert.equal(payrollOutstanding(st,payroll.id),1650000);
+ const one=recordPayrollPayment(st,payroll.id,{amount:10000,account:"Bank",reference:"bank receipt"});
+ assert.equal(one.amount,1000000);
+ assert.equal(payrollOutstanding(st,payroll.id),650000);
+ const two=recordPayrollPayment(st,payroll.id,{amount:6500,account:"bKash"});
+ assert.equal(payrollOutstanding(st,payroll.id),0);
+ assert.equal(st.payrollPayments.length,2);
+ assert.equal(st.cashbook.filter(x=>x.category==="Payroll").length,3);
+ assert.equal(accountMovement(st,[],"Bank").recorded,-1000000);
+ assert.equal(accountMovement(st,[],"bKash").recorded,-650000);
+ assert.throws(()=>recordPayrollPayment(st,payroll.id,{amount:1}),/exceeds/);
+ assert.equal(st.cashbook.filter(x=>x.category==="Payroll").length,3);
+});
+test("salary payment fails before creating any financial transaction",()=>{
+ const st=blankSuite(),employee=recordStaff(st,{name:"Sarah Ahmed",role:"Manager",salary:10000});
+ const payroll=recordPayroll(st,{staffId:employee.id,month:"2026-10",paid:0,account:"Cash"});
+ assert.throws(()=>recordPayrollPayment(st,payroll.id,{amount:15000}),/exceeds/);
+ assert.throws(()=>recordPayrollPayment(st,payroll.id,{amount:10,account:"Invalid"}),/Invalid/);
+ assert.equal(st.payrollPayments.length,0);
+ assert.equal(st.cashbook.length,0);
 });
