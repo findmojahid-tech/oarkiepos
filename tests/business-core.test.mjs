@@ -4,7 +4,7 @@ import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
   recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
-  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod, recordExchange,
+  createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod, recordExchange, assignSaleToStaff,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose, dayKey
 } from "../business-core.mjs";
 
@@ -259,4 +259,19 @@ test("duplicate or invalid exchanges never affect stock",()=>{
  assert.equal(x.state.products[0].stock,3000);
  assert.equal(x.state.products[1].stock,1000);
  assert.equal(x.suite.exchanges.length,0);
+});
+
+test("manual staff invoice attribution is linked by original sale id and reassigns safely",()=>{
+ const x=fixture();const first=x.suite.staff[0]||{id:"staff-first",name:"First Staff",active:true};
+ x.suite.staff.push(first);
+ const r=assignSaleToStaff(x.suite,x.sale,first.id);
+ assert.equal(r.saleId,x.sale.id);
+ assert.equal(r.staffId,first.id);
+ assert.equal(x.suite.salesAttribution.length,1);
+ const another={id:"staff-second",name:"Second Staff",active:true};
+ x.suite.staff.push(another);
+ assignSaleToStaff(x.suite,x.sale,another.id);
+ assert.equal(x.suite.salesAttribution.length,1);
+ assert.equal(x.suite.salesAttribution[0].staffId,another.id);
+ assert.throws(()=>assignSaleToStaff(x.suite,x.sale,"missing"),/active employee/);
 });
