@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ensureSuite, blankSuite, cents, milli, qtyText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, recordPurchase, recordReturn, recordPurchaseReturn, code39Svg, CODE39,
-  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement,
+  recordStaff, checkStaffIn, checkStaffOut, recordPayroll, recordTransfer, accountMovement, recordExchange,
   createOnlineOrder, updateOnlineOrder, recordCodSettlement, remainingCod,
   payrollOutstanding, recordPayrollPayment, cashMovementsForDay, recordCashClose, dayKey
 } from "../business-core.mjs";
@@ -236,4 +236,45 @@ test("cash closing rejects invalid calendar dates and negative cash",()=>{
  assert.throws(()=>recordCashClose(s,[],{date:"2026-02-31",opening:100,counted:100}),/Invalid/);
  assert.throws(()=>recordCashClose(s,[],{date:dayKey(Date.now()),opening:-100,counted:100}),/valid amount/);
  assert.equal(s.cashClosings.length,0);
+});
+
+test("invoice-linked exchange preserves original receipt, updates both stocks and posts positive price difference",()=>{
+ const x=fixture();
+ const id="66666666-6666-4666-8666-666666666666";
+ x.state.products.push({id,name:"New Design",sku:"NEW01",unit:"each",price:100000,stock:3000});
+ const exchange=recordExchange(x.state,x.suite,x.sale,{
+  oldProductId:x.productId,oldQuantity:1,newProductId:id,newQuantity:1,restock:true,
+  account:"Cash",reason:"Customer preferred new design"
+ });
+ assert.equal(exchange.oldCredit,50000);
+ assert.equal(exchange.newCharge,100000);
+ assert.equal(exchange.balance,50000);
+ assert.equal(x.state.products[0].stock,4000);
+ assert.equal(x.state.products[1].stock,2000);
+ assert.equal(x.suite.exchanges.length,1);
+ assert.equal(returnableQty(x.suite,x.sale,x.productId),1000);
+ assert.equal(accountMovement(x.suite,[],"Cash").exchangeNet,50000);
+ assert.equal(saleRefund(x.suite,x.sale.id),0,"Exchange credit is not a cash refund");
+ assert.throws(()=>recordExchange(x.state,x.suite,x.sale,{oldProductId:x.productId,oldQuantity:2,newProductId:id,newQuantity:1}),/already returned or exchanged/);
+ assert.equal(x.state.products[1].stock,2000);
+});
+test("exchanges can refund price difference and prevent oversold replacement",()=>{
+ const x=fixture();
+ const id="77777777-7777-4777-8777-777777777777";
+ x.state.products.push({id,name:"Cheaper Replacement",sku:"CHEAP",unit:"each",price:10000,stock:1000});
+ const one=recordExchange(x.state,x.suite,x.sale,{oldProductId:x.productId,oldQuantity:1,newProductId:id,newQuantity:1,restock:false,account:"Bank"});
+ assert.equal(one.balance,-40000);
+ assert.equal(x.state.products[0].stock,3000,"Damaged original stock not restored");
+ assert.equal(x.state.products[1].stock,0);
+ assert.equal(accountMovement(x.suite,[],"Bank").exchangeNet,-40000);
+ assert.throws(()=>recordExchange(x.state,x.suite,x.sale,{oldProductId:x.productId,oldQuantity:1,newProductId:id,newQuantity:1}),/out of stock/);
+ assert.equal(x.suite.exchanges.length,1);
+});
+test("old-item return quantity must not overlap exchange quantities",()=>{
+ const x=fixture();
+ const id="88888888-8888-4888-8888-888888888888";
+ x.state.products.push({id,name:"Replacement",sku:"R",unit:"each",price:50000,stock:2000});
+ recordReturn(x.state,x.suite,x.sale,{productId:x.productId,quantity:1,refund:50,restock:true});
+ assert.throws(()=>recordExchange(x.state,x.suite,x.sale,{oldProductId:x.productId,oldQuantity:2,newProductId:id,newQuantity:1}),/already returned or exchanged/);
+ assert.equal(returnableQty(x.suite,x.sale,x.productId),1000);
 });
