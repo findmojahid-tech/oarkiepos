@@ -269,14 +269,14 @@ function invoiceCenter(){
     button("Download PNG","invoice-png","secondary")+button("Share image","invoice-share","secondary")+
     button("Open original POS receipts","invoice-legacy","quiet")+'</div>'+
     foot("A4 invoice, A4 delivery challan, return memo, and 58mm/80mm thermal receipts use the same saved sale. Print through your browser dialog."))+
-  '<div class="invoice-stage document-stage">'+invoiceMarkup(shop.shop,receipt,config,refund,{format:invoiceFormat})+'</div>'+
+  '<div class="invoice-stage document-stage">'+invoiceMarkup(shop.shop,receipt,config,refund,{format:invoiceFormat,returns:suite().returns})+'</div>'+
   box("Business logo, address & signatures",setup,"Saved separately per business. Your original sale invoices and amounts remain unchanged.");
 }
 function currentReceipt(){
  const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
  if(!receipt)throw new Error("No saved receipt selected.");
  const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
- return {receipt,refund};
+ return {receipt,refund,returns:suite().returns.filter(x=>x.saleId===receipt.id)};
 }
 function printDialog(){
  if(!printDialogOpen||tab!=="invoices"||!shop||!sales.length)return "";
@@ -290,11 +290,11 @@ function printDialog(){
    '<div class="print-dialog-actions">'+button("Print document","invoice-print","primary")+
    button("Save as PNG","invoice-png","secondary")+button("Share","invoice-share","secondary")+'</div></aside>'+
    '<div class="print-dialog-preview"><div class="print-preview-label">LIVE DOCUMENT PREVIEW</div>'+
-      invoiceMarkup(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat})+'</div></div></section></div>';
+      invoiceMarkup(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat,returns:suite().returns})+'</div></div></section></div>';
 }
 async function invoiceImageBlob(){
  const {receipt,refund}=currentReceipt();
- return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat})};
+ return {receipt,blob:await drawInvoiceImage(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat,returns:suite().returns})};
 }
 async function invoiceDownloadImage(){
  const {receipt,blob}=await invoiceImageBlob();
@@ -873,8 +873,8 @@ app.addEventListener("click",async event=>{
   }
   if(action==="invoice-print"){
     try{
-      const {receipt,refund}=currentReceipt();
-      printInvoice(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat});
+      const {receipt,refund,returns}=currentReceipt();
+      printInvoice(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat,returns});
       error="";
     }catch(e){error=e.message||String(e);render();}
     return;
