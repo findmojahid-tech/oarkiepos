@@ -534,14 +534,15 @@ export function cashMovementsForDay(suite, sales, date) {
  const supplierPurchases=sum(suite.purchases.filter(x=>(x.method||"Cash")==="Cash"),x=>x.paid);
  const supplierSettlements=sum(suite.supplierPayments.filter(x=>x.method==="Cash"),x=>x.amount);
  const refunds=sum(suite.returns.filter(x=>(x.refundAccount||"Cash")==="Cash"),x=>x.refund);
+ const exchanges=sum((suite.exchanges||[]).filter(x=>(x.account||"Cash")==="Cash"),x=>x.difference);
  const collections=sum(suite.customerLedger.filter(x=>x.kind==="collection"&&(x.account||"Cash")==="Cash"),x=>x.amount);
  const onlinePrepaid=sum(suite.onlineOrders.filter(x=>x.payment==="Prepaid"&&x.status!=="Cancelled"&&x.account==="Cash"),x=>x.paid);
  const cod=sum(suite.codSettlements.filter(x=>x.account==="Cash"),x=>x.net);
  const transferIn=sum(suite.transfers.filter(x=>x.to==="Cash"),x=>x.amount);
  const transferOut=sum(suite.transfers.filter(x=>x.from==="Cash"),x=>x.amount);
- const net=saleCash+income+collections+onlinePrepaid+cod+transferIn-
+ const net=saleCash+income+collections+onlinePrepaid+cod+transferIn+exchanges-
    expenses-supplierPurchases-supplierSettlements-refunds-transferOut;
- return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,collections,onlinePrepaid,cod,transferIn,transferOut,net};
+ return {saleCash,income,expenses,supplierPurchases,supplierSettlements,refunds,exchanges,collections,onlinePrepaid,cod,transferIn,transferOut,net};
 }
 export function recordCashClose(suite,sales,details) {
  const date=toDay(details.date);
