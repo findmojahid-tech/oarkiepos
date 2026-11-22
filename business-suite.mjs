@@ -8,13 +8,14 @@ import {
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
+import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
 const TABS = [
   ["overview","Overview"],["checkout","POS Counter"],["orders","Orders & invoices"],["invoices","Invoice Studio"],
   ["catalog","Inventory & pricing"],["purchases","Purchases"],["online","Online orders"],
   ["suppliers","Suppliers"],["customers","Customers"],["cashbook","Income & expenses"],
   ["accounts","Payment accounts"],["staff","Staff & payroll"],["reminders","SMS reminders"],
-  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"]
+  ["returns","Returns & exchanges"],["labels","Barcode labels"],["reports","Reports"],["backups","Backup & restore"]
 ];
 const WORKSPACE_MODE = document.documentElement.dataset.oarkieWorkspace === "1";
 const NAV_PATHS = {
@@ -33,7 +34,8 @@ const NAV_PATHS = {
  reminders:"M3 5h18v13H8l-5 3V5zM7 9h10m-10 4h7",
  returns:"M3 7v5h5m-5 0a9 9 0 1 0 3-7",
  labels:"M3 6v12m4-12v12m3-12v12m4-12v12m3-12v12m4-12v12",
- reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7"
+ reports:"M4 20V4m0 16h16M8 15l4-6 3 3 4-7",
+ backups:"M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5"
 };
 const navIcon = id => '<svg class="nav-icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(NAV_PATHS[id]||NAV_PATHS.overview)+'"/></svg>';
 const rootHost = document.createElement("div");
@@ -482,6 +484,40 @@ function currentReport(){
  }
  return {...report, rows: indices.map(i=>report.rows[i])};
 }
+
+function restoreForm(){
+ return '<form data-form="restoreBackup" class="form-grid restore-form">'+
+  '<label class="field"><span>Complete business backup (.json)</span><input name="backupFile" type="file" accept=".json,.posora.json,application/json" required></label>'+
+  field("New business name (optional)","restoreName","text","",'maxlength="90" placeholder="Original business (Restored)"')+
+  submit("Validate & restore as new business")+'</form>';
+}
+function backups(){
+ const metrics='<div class="metrics">'+[
+  ["Catalog products",shop.products.length],["Saved invoices",sales.length],
+  ["Suppliers",suite().suppliers.length],["Customers",suite().customers.length]
+ ].map(([k,v])=>'<div class="metric"><span>'+safe(k)+'</span><strong>'+num(v)+'</strong></div>').join("")+'</div>';
+ return metrics+
+   box("Complete business backup",'<div class="backup-actions">'+button("Download full JSON backup","backup","primary")+button("Export sales CSV","export-sales","secondary")+'</div>'+
+    foot("Contains receipts, catalog, stock, ledgers, payments, payroll, online orders, invoice branding and saved business settings."),
+    "Keep two dated backup copies outside your browser. This device is not a cloud backup.")+
+   box("Restore without overwriting",restoreForm(),"Import as a separate business with a new ID. Existing shops and receipts remain unchanged.")+
+   '<div class="backup-help"><strong>Moving to another computer?</strong><p>Download the full JSON on the original device, open OarkieOS in a browser on the new device, and import the file here. Restoring does not turn on automatic synchronization.</p></div>';
+}
+async function restoreFromForm(form){
+ const file=form.querySelector('input[name="backupFile"]')?.files?.[0];
+ const name=form.querySelector('input[name="restoreName"]')?.value||"";
+ const {backup,summary}=await parseBackupFile(file);
+ const yes=window.confirm("Restore "+summary.businessName+" as a NEW separate business?\\n"+summary.products+
+  " products, "+summary.invoices+" saved invoices.\\nNo existing business will be replaced.");
+ if(!yes)return false;
+ const result=await restoreBusinessFromBackup(backup,name);
+ await load(false,result.shop.id);
+ selectedSale=sales[0]?.id||"";
+ tab="overview";needReload=true;
+ flash="Backup restored as '"+result.shop.name+"'. Open POS Counter to check receipts and balances.";
+ return true;
+}
+
 function reports(){
  const report=currentReport();
  const categories=[...new Set(REPORTS.map(x=>x.section))];
@@ -561,8 +597,8 @@ function imageReport(){
 }
 
 function content() {
-  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
-  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():reports();
+  if (!shop) return '<div class="no-shop"><div class="welcome-icon">↗</div><div class="eyebrow">WELCOME TO OARKIEOS</div><h1>Your business, all in one place.</h1><p>Set up a business first. Once created, your dashboard, sales, purchases, suppliers and reports appear here automatically. Your business data stays on this browser.</p><div class="welcome-actions">'+button("Create business in POS","go-pos","primary")+button("Refresh workspace","refresh","secondary")+'</div><div class="restore-welcome">'+restoreForm()+'</div><div class="onboarding-grid"><div><span>01</span><strong>Set up business</strong><p>Business name, currency and business type.</p></div><div><span>02</span><strong>Add products</strong><p>Barcode, stock, retail prices and categories.</p></div><div><span>03</span><strong>Track everything</strong><p>Sales, expenses, orders, purchases and reports.</p></div></div></div>';
+  const body=tab==="overview"?overview():tab==="invoices"?invoiceCenter():tab==="catalog"?catalog():tab==="purchases"?purchases():tab==="online"?onlineOrders():tab==="suppliers"?suppliers():tab==="customers"?customers():tab==="cashbook"?cashbook():tab==="accounts"?accounts():tab==="staff"?staff():tab==="reminders"?reminders():tab==="returns"?returns():tab==="labels"?labels():tab==="backups"?backups():reports();
   return '<div class="workspace"><aside class="sidebar"><span class="nav-title">WORKSPACE</span>'+
     TABS.map(([id,label])=>'<button class="nav-item'+(tab===id?' active':'')+'" data-tab="'+id+'">'+navIcon(id)+'<span>'+safe(label)+'</span></button>').join("")+
     '<div class="nav-help"><strong>Local by design</strong><p>Business records remain on this device. Back up regularly.</p></div></aside>'+
@@ -791,7 +827,14 @@ app.addEventListener("change",async event=>{
 app.addEventListener("submit",async event=>{
   const form=event.target.closest("form[data-form]");
   if(!form)return;
-  event.preventDefault();if(busy||!shop)return;
+  event.preventDefault();if(busy)return;
+  if(form.dataset.form==="restoreBackup"){
+    busy=true;error="";flash="";
+    try{await restoreFromForm(form);}catch(e){error=e.message||String(e);}
+    finally{busy=false;render();}
+    return;
+  }
+  if(!shop)return;
   if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
   if(form.dataset.form==="reportFilter"){
     const f=Object.fromEntries(new FormData(form).entries());
