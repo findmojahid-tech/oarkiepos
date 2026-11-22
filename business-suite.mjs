@@ -684,7 +684,7 @@ function content() {
 function render() {
   app.innerHTML=(WORKSPACE_MODE?"":'<div class="launcher">'+button("↗ Workspace","go-home","launcher-button")+'</div>')+
     (opened?'<div class="overlay" role="presentation"><section role="dialog" aria-modal="true" aria-label="OarkieOS Business Suite" class="suite '+(busy?"is-busy":"")+'">'+
-      head()+content()+'</section></div>':"");
+      head()+content()+'</section></div>':"")+printDialog();
 }
 async function openSuite() {
   opened=true; error=""; render();
@@ -841,12 +841,16 @@ app.addEventListener("click",async event=>{
   if(action==="go-home"){window.location.assign("/");return;}
   if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
+  if(action==="invoice-dialog"){printDialogOpen=true;error="";render();return;}
+  if(action==="invoice-dialog-close"){printDialogOpen=false;render();return;}
+  if(action==="invoice-logo-clear"){
+    try{await mutateShop(shop.shop.id,(state,s)=>{delete s.businessSettings.logoDataUrl;});warnReload();await load();error="";}
+    catch(e){error=e.message||String(e);}render();return;
+  }
   if(action==="invoice-print"){
     try{
-      const receipt=sales.find(x=>x.id===selectedSale)||sales[0];
-      if(!receipt)throw new Error("Select an invoice.");
-      const refund=suite().returns.filter(x=>x.saleId===receipt.id).reduce((sum,x)=>sum+x.refund,0);
-      printInvoice(shop.shop,receipt,suite().businessSettings,refund);
+      const {receipt,refund}=currentReceipt();
+      printInvoice(shop.shop,receipt,suite().businessSettings,refund,{format:invoiceFormat});
       error="";
     }catch(e){error=e.message||String(e);render();}
     return;
@@ -883,6 +887,7 @@ app.addEventListener("click",async event=>{
   }
 });
 app.addEventListener("change",async event=>{
+  if(event.target.matches('select[data-invoice-format]')){invoiceFormat=event.target.value;render();return;}
   if(event.target.matches('select[data-invoice-select]')){selectedSale=event.target.value;render();return;}
   if(event.target.matches('select[data-online-product]')){
     const p=shop?.products.find(x=>x.id===event.target.value),field=event.target.closest("form")?.querySelector('input[name="unitPrice"]');
@@ -909,6 +914,13 @@ app.addEventListener("submit",async event=>{
     return;
   }
   if(!shop)return;
+  if(form.dataset.form==="invoiceSettings"){
+    busy=true;error="";flash="";
+    try{await saveInvoiceBranding(form);}
+    catch(e){error=e.message||String(e);}
+    finally{busy=false;render();}
+    return;
+  }
   if(form.dataset.form==="labels"){try{printLabels(form);error="";}catch(e){error=e.message||String(e);}render();return;}
   if(form.dataset.form==="reportFilter"){
     const f=Object.fromEntries(new FormData(form).entries());
@@ -922,6 +934,7 @@ app.addEventListener("submit",async event=>{
   finally{busy=false;render();}
 });
 document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&printDialogOpen){printDialogOpen=false;render();return;}
   if(opened&&!WORKSPACE_MODE&&event.key==="Escape"&&!busy){opened=false;render();}
 });
 if(WORKSPACE_MODE){
