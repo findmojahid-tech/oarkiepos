@@ -21,6 +21,7 @@ export const blankSuite = () => ({
   returns: [],
   exchanges: [],
   staff: [],
+  salesAttribution: [],
   attendance: [],
   payroll: [],
   payrollPayments: [],
@@ -555,4 +556,17 @@ export function recordCashClose(suite,sales,details) {
    note:String(details.note||"").slice(0,240)};
  suite.cashClosings.unshift(entry);
  return entry;
+}
+
+/* Manual employee attribution of an immutable saved POS sale; this does not
+ * authenticate the cashier. Server-enforced role controls require a backend. */
+export function assignSaleToStaff(suite,sale,staffId) {
+ if(!sale||!sale.id||!Array.isArray(sale.lines))throw new Error("Select a saved invoice.");
+ const employee=suite.staff.find(x=>x.id===staffId);
+ if(!employee||!employee.active)throw new Error("Choose an active employee.");
+ const exists=suite.salesAttribution.find(x=>x.saleId===sale.id);
+ if(exists){exists.staffId=employee.id;exists.updatedAt=Date.now();return exists;}
+ const record={id:makeId(),saleId:sale.id,saleSerial:sale.serial,staffId:employee.id,at:Date.now()};
+ suite.salesAttribution.unshift(record);
+ return record;
 }
