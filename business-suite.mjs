@@ -76,7 +76,7 @@ const button = (label,action,cls="secondary",attrs="") => '<button type="button"
 const submit = label => '<button class="primary" type="submit"'+(busy?' disabled':'')+'>'+safe(label)+'</button>';
 const foot = note => '<p class="notice">'+safe(note)+'</p>';
 const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.2 Beta</small></div></div>'+
-  '<div class="suite-actions">'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
+  '<div class="suite-actions"><a class="secondary" href="/cloud.html">Business accounts</a>'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
   button("Refresh","refresh","quiet")+(WORKSPACE_MODE?button("Open POS","go-pos","primary"):button("Close","close","quiet close"))+'</div></header>';
 const suite = () => ensureSuite(shop?.backOffice);
 const getMeta = id => suite().catalog[id] || {};
