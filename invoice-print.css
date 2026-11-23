@@ -78,3 +78,6 @@
 .a4-head .a4-company h1{margin:0 0 2.5mm;font-size:25px;font-weight:850;letter-spacing:.03em}
 .a4-head .a4-company h2{margin:0;font-size:18px;font-weight:800}
 .a4-head .a4-company p{margin:1mm 0;font-size:12px;color:#555}
+
+.oarkie-print img{filter:grayscale(1)}
+.thermal-head,.thermal-item>div{display:grid;grid-template-columns:minmax(0,1fr) 5ch max-content;gap:1mm}.thermal-item>div>b:last-child,.thermal-head>b:last-child{text-align:right}.thermal-item>div>b:first-child{overflow-wrap:anywhere}

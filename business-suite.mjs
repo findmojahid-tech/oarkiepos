@@ -1,3 +1,4 @@
+import {invoicePdf,reportWorkbook,zipFiles} from "./document-downloads.mjs";
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
@@ -8,7 +9,7 @@ import {
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
-import {INVOICE_TYPES, renderInvoiceTemplate} from "./invoice-templates.mjs";
+import {INVOICE_TYPES, adjustmentSlip, renderInvoiceTemplate} from "./invoice-templates.mjs";
 import {renderInvoiceImage} from "./invoice-export.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
@@ -75,7 +76,7 @@ const button = (label,action,cls="secondary",attrs="") => '<button type="button"
 const submit = label => '<button class="primary" type="submit"'+(busy?' disabled':'')+'>'+safe(label)+'</button>';
 const foot = note => '<p class="notice">'+safe(note)+'</p>';
 const head = () => '<header class="suite-header"><div class="brand"><span class="brand-icon">↗</span><div><strong>OarkieOS <em>Workspace</em></strong><small>BUSINESS OPERATING SYSTEM · v3.2 Beta</small></div></div>'+
-  '<div class="suite-actions">'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
+  '<div class="suite-actions"><a class="secondary" href="/cloud.html">Business accounts</a>'+(shops.length>1?select("","suiteShop",shops.map(s=>[s.id,s.name]),shop?.shop.id||"",'aria-label="Choose business"'):'')+
   button("Refresh","refresh","quiet")+(WORKSPACE_MODE?button("Open POS","go-pos","primary"):button("Close","close","quiet close"))+'</div></header>';
 const suite = () => ensureSuite(shop?.backOffice);
 const getMeta = id => suite().catalog[id] || {};
@@ -101,18 +102,18 @@ async function load(initial=false, requestedId=null) {
   if (selected && (!selectedSale || previousId !== selected.id)) selectedSale=sales[0]?.id || "";
 }
 
-function salesTrend(){
+function transactionTrend(records,title,label,dateField){
  const days=Array.from({length:14},(_,i)=>bdDate(Date.now()-(13-i)*86400000));
  const sums=Object.fromEntries(days.map(x=>[x,0]));
- for(const x of sales){const d=bdDate(x.created);if(d in sums)sums[d]+=x.total;}
+ for(const x of records){const d=bdDate(x[dateField]);if(d in sums)sums[d]+=x.total;}
  const data=days.map(day=>sums[day]),maximum=Math.max(100,...data),width=750,height=170,pad=22;
  const points=data.map((value,i)=>({x:pad+(width-2*pad)*i/13,y:height-pad-(height-2*pad)*value/maximum}));
  const path=points.map((p,i)=>(i?"L":"M")+p.x.toFixed(1)+" "+p.y.toFixed(1)).join(" ");
  const area=path+" L"+points.at(-1).x+" "+(height-pad)+" L"+points[0].x+" "+(height-pad)+" Z";
- const dots=points.map((p,i)=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.8" fill="#60945c"><title>'+safe(days[i])+' · '+amountText(data[i])+'</title></circle>').join("");
- return '<div class="trend"><div class="trend-head"><div><h3>Sales performance</h3><p>Last 14 days · Recorded POS invoices</p></div><span>'+amountText(data.reduce((a,b)=>a+b,0))+'<small>2-week POS sales</small></span></div>'+
-  '<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="Actual POS sales over the past 14 days" preserveAspectRatio="none">'+
-  '<path d="'+area+'" fill="#dcefd8" opacity=".78"/><path d="'+path+'" stroke="#5d9158" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</svg>'+
+ const dots=points.map((p,i)=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3.8" fill="#333333"><title>'+safe(days[i])+' · '+amountText(data[i])+'</title></circle>').join("");
+ return '<div class="trend"><div class="trend-head"><div><h3>'+safe(title)+'</h3><p>Last 14 days</p></div><span>'+amountText(data.reduce((a,b)=>a+b,0))+'<small>'+safe(label)+'</small></span></div>'+
+  '<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+safe(title)+' over the past 14 days" preserveAspectRatio="none">'+
+  '<path d="'+area+'" fill="#e8e8e8" opacity=".78"/><path d="'+path+'" stroke="#444444" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'+dots+'</svg>'+
   '<div class="trend-axis"><span>'+safe(days[0])+'</span><span>'+safe(days.at(-1))+'</span></div></div>';
 }
 
@@ -121,7 +122,15 @@ function overview() {
   const delivered=s.onlineOrders.filter(x=>x.status==="Delivered");
   const onlineRevenue=delivered.reduce((a,x)=>a+x.total,0);
   const codReceivable=delivered.filter(x=>x.payment==="COD").reduce((a,x)=>a+remainingCod(s,x.id),0);
-  const cards=[["Today's POS sales",m.todaySales],["All POS sales",m.grossSales],["Delivered online",onlineRevenue],
+  const today=bdDate(Date.now()),daily=sales.filter(x=>bdDate(x.created)===today);
+  const dayTotal=(entries,kind)=>entries.filter(x=>x.kind===kind&&bdDate(x.at)===today).reduce((sum,x)=>sum+x.amount,0);
+  const margin=daily.reduce((sum,x)=>sum+x.total-(x.vat||0)-(x.shipping||0)-x.lines.reduce((cost,l)=>cost+Math.round(l.qty*(l.costAtSale??s.catalog[l.id]?.cost??0)/1000),0),0);
+  const methods=new Map(),units=new Map();
+  for(const sale of daily){
+    methods.set(sale.method,(methods.get(sale.method)||0)+sale.total);
+    for(const line of sale.lines){const item=units.get(line.id)||{name:line.name,qty:0};item.qty+=line.qty;units.set(line.id,item);}
+  }
+  const cards=[["Today’s estimated gross margin",margin],["Today’s expenses",dayTotal(s.cashbook,"expense")],["Today’s dues collected",dayTotal(s.customerLedger,"collection")],["Today's POS sales",m.todaySales],["All POS sales",m.grossSales],["Delivered online",onlineRevenue],
     ["Outstanding COD",codReceivable],["Customer dues",m.customerDueTotal],["Supplier balance",m.supplierDueTotal],
     ["Recorded refunds",m.returns],["Recorded expenses",m.expenses]];
   const alerts=shop.products.filter(p=>p.stock!==null && p.stock <= (s.catalog[p.id]?.lowStock||0) && s.catalog[p.id]?.lowStock>0);
@@ -142,11 +151,14 @@ function overview() {
   ].filter(Boolean);
   const actionCenter='<div class="action-center"><div class="action-head"><h3>Action center</h3><p>Your next actions, based on recorded business data</p></div>'+
     (notes.length?'<div class="attention-grid">'+notes.map(([title,desc,to])=>'<button class="attention-item" data-tab="'+to+'"><strong>'+safe(title)+'</strong><span>'+safe(desc)+'</span><em>Review →</em></button>').join("")+'</div>':'<p class="empty">No alerts in the available records.</p>')+'</div>';
-  return quick+'<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+salesTrend()+actionCenter+
+  return quick+'<div class="metrics">'+cards.map((m,i)=>'<div class="metric"><span>'+safe(m[0])+'</span><strong>'+amountText(m[1])+'</strong></div>').join("")+'</div>'+transactionTrend(sales,'Sales trend','Invoiced sales','created')+transactionTrend(s.purchases,'Purchase trend','Recorded purchases','at')+actionCenter+
     '<div class="two">'+
     box("Stock alerts", rows(["Product","On hand","Reorder point"],alerts.slice(0,10).map(p=>[safe(p.name),safe(inventoryCount(p)),qtyText(s.catalog[p.id].lowStock)]),"No low-stock alerts."), "Configure reorder levels under Stock & pricing.")+
     box("Expiry watch",rows(["Product","Expiry date"],expired.slice(0,10).map(p=>[safe(p.name),safe(s.catalog[p.id].expiry)]),"No expired products in tracked product-level dates."),"Product-level dates; batch/lot expiry is a later module.")+
     '</div>'+
+    box("Recent invoices",rows(["Invoice","Customer","Total"],sales.slice(0,8).map(x=>[safe(receiptLabel(x)),safe(x.customer||"Walk-in"),amountText(x.total)])))+
+    '<div class="two">'+box("Today’s payments",rows(["Method","Received"],[...methods].map(([method,total])=>[safe(method),amountText(total)])))+
+    box("Today’s top products",rows(["Product","Qty sold"],[...units.values()].sort((a,b)=>b.qty-a.qty).slice(0,8).map(x=>[safe(x.name),qtyText(x.qty)])))+'</div>'+
     box("Recent purchases",rows(["Date","Product","Supplier","Total"],s.purchases.slice(0,8).map(p=>[safe(date(p.at)),safe(p.productName),safe(s.suppliers.find(x=>x.id===p.supplierId)?.name||"Removed supplier"),amountText(p.total)])))+
     box("Recent online orders",rows(["Date","Customer","Channel","Status","Total"],s.onlineOrders.slice(0,8).map(o=>[safe(date(o.at)),safe(o.customer),safe(o.channel),safe(o.status),amountText(o.total)])))+
     foot("Revenue comes from recorded POS sales. Manual cashbook entries, purchases and refunds are shown separately; this is not yet a certified accounting ledger.");
@@ -263,7 +275,7 @@ function invoiceStudioModal(){
   '<div class="invoice-modal-header"><div><strong>Invoice & Print</strong><span>Preview before printing · Black & white</span></div>'+
   button("Close preview","invoice-preview-close","quiet")+'</div>'+
   '<div class="invoice-modal-controls">'+select("Document template","popupInvoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
-  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+'</div>'+
+  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+button("Share image","invoice-share")+button("Download PDF","invoice-pdf")+'</div>'+
   '<div class="printer-animation '+(invoicePrinting?"printing":"")+'" aria-label="Illustrated printer showing a receipt emerging">'+
   '<div class="printer-body"><span class="printer-light"></span><span class="printer-slot"></span></div><div class="printer-paper"><span>OARKIEOS</span><i></i><i></i><i></i><i></i></div>'+
   '<p>Animated preview only — printing is handled by your browser and printer.</p></div>'+
@@ -316,15 +328,15 @@ async function invoiceNativeShare(){
  if(!navigator.canShare({files:[file]}))throw new Error("This device does not support image-file sharing.");
  await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
 }
-function printSelectedInvoice(){
+function printSelectedInvoice(markupOverride, titleOverride){
  const {receipt,refund,settings}=activeInvoice();
  const popup=window.open("","_blank");
  if(!popup)throw new Error("Pop-ups are blocked. Allow printing for this website.");
- const page=invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
+ const page=markupOverride?"A4":invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
  const sizes=page==="A4"?"size:A4;margin:10mm":"size:auto;margin:0";
- const markup=renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+ const markup=markupOverride||renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
  popup.document.open();
- popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+String(receipt.serial)+' · '+invoiceTemplate+'</title>'+
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(titleOverride||String(receipt.serial)+' · '+invoiceTemplate)+'</title>'+
  '<link rel="stylesheet" href="/invoice-print.css"><style>@page{'+sizes+'}body{margin:0;background:white!important}</style></head><body>'+markup+'</body></html>');
  popup.document.close();
  let invoked=false;
@@ -519,8 +531,8 @@ function returns() {
    "Refunds cannot exceed the original invoice or remaining returnable quantity. Refund disbursement must actually occur before recording.")+
   box("Exchange against an invoice",exchange,
    "Price difference is calculated using the original invoice's discount-adjusted item value and the current replacement selling price. Stock changes atomically.")+
-  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
-  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account)])))+
+  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition","Document"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged",button("Print return slip","return-slip","secondary",'data-record="'+safe(x.id)+'"')])))+
+  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account","Document"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account),button("Print exchange slip","exchange-slip","secondary",'data-record="'+safe(x.id)+'"')])))+
   foot("Original POS receipts are immutable. The additional payment/refund is recorded separately; historical checkout totals are not rewritten.");
 }
 
@@ -556,7 +568,7 @@ function printLabels(form){
 
 
 function currentReport(){
- const report=getReport(reportId,{shop,sales,backOffice:shop.backOffice});
+ const report=getReport(reportId,{shop,sales,backOffice:shop.backOffice,from:reportFrom,to:reportTo});
  let indices=report.rows.map((r,i)=>i);
  if(reportSearch.trim()){
   const query=reportSearch.trim().toLowerCase();
@@ -567,7 +579,8 @@ function currentReport(){
   indices=indices.filter(i=>{
     const raw=String(report.rows[i][dateCol]||"");
     const key=raw.length===4?raw+"-01-01":raw.length===7?raw+"-01":raw;
-    return (!reportFrom||key>=reportFrom)&&(!reportTo||key<=reportTo);
+    const end=raw.length===4?raw+"-12-31":raw.length===7?raw+"-31":report.columns[dateCol]==="Week starting"?bdDate(Date.parse(key)+6*86400000):key;
+    return (!reportFrom||end>=reportFrom)&&(!reportTo||key<=reportTo);
   });
  }
  return {...report, rows: indices.map(i=>report.rows[i])};
@@ -618,7 +631,7 @@ function reports(){
  const th='<tr>'+report.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr>';
  const body=report.rows.slice(0,150).map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join("")+'</tr>').join("");
  const preview='<div class="table-wrap"><table class="report-preview"><thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
- const nav='<div class="report-actions">'+button("Export Excel-compatible CSV","report-csv","primary")+
+ const nav='<div class="report-actions">'+button("Download Excel","report-xlsx","primary")+button("CSV","report-csv")+
    button("Print report","report-print","secondary")+button("Download report image","report-png","secondary")+'</div>';
  return metrics+box("Business report explorer",choice+filter+
    '<div class="report-heading"><div><strong>'+safe(report.name)+'</strong><small>'+safe(report.section)+' · '+num(report.rows.length)+' matching rows</small></div>'+nav+'</div>'+
@@ -640,17 +653,19 @@ function reportToCsv(){
 function printReport(){
  const r=currentReport(),popup=window.open("","_blank");
  if(!popup)throw new Error("Allow pop-ups to print your report.");
- const rows=r.rows.slice(0,500);
- const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#1d231c}h1{font-size:23px;margin:0 0 4px}p{color:#697669;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#e8f3e4;font-weight:700}th,td{padding:7px 8px;border:1px solid #d7e3d3;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
+ const rows=r.rows;
+ const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#202020}h1{font-size:23px;margin:0 0 4px}p{color:#626262;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#ededed;font-weight:700}th,td{padding:7px 8px;border:1px solid #dedede;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
  const table='<table><thead><tr>'+r.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr></thead><tbody>'+
    rows.map(row=>'<tr>'+row.map(cell=>'<td>'+safe(cell)+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
  popup.document.open();
- popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+(r.rows.length>500?' · first 500 printed':'')+'</p>'+table+'</body></html>');
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+'</p>'+table+'</body></html>');
  popup.document.close();popup.focus();
  popup.setTimeout(()=>{try{popup.print()}catch{}},450);
 }
-function imageReport(){
- const r=currentReport(),rows=r.rows.slice(0,50);
+async function imageReport(){
+ const r=currentReport(),pages=Math.max(1,Math.ceil(r.rows.length/50)),files={};
+ for(let page=0;page<pages;page++){
+ const rows=r.rows.slice(page*50,page*50+50);
  const width=1440,pad=40,cols=r.columns.length,colWidth=(width-pad*2)/Math.max(1,cols),rh=34;
  const height=145+(rows.length+1)*rh+34;
  const canvas=document.createElement("canvas");
@@ -658,30 +673,31 @@ function imageReport(){
  const ctx=canvas.getContext("2d");
  if(!ctx)throw new Error("This device does not support canvas image export.");
  ctx.fillStyle="#fff";ctx.fillRect(0,0,width,canvas.height);
- ctx.fillStyle="#1e3121";ctx.font="bold 28px system-ui";ctx.fillText("OarkieOS",pad,48);
- ctx.fillStyle="#60725f";ctx.font="15px system-ui";ctx.fillText(r.name+" · "+shop.shop.name,pad,77);
- ctx.fillStyle="#89958a";ctx.font="12px system-ui";ctx.fillText(bdDate(Date.now())+" · first "+rows.length+" / "+r.rows.length+" matching rows",pad,101);
- const y0=121;ctx.fillStyle="#e9f3e6";ctx.fillRect(pad,y0,width-pad*2,rh);
+ ctx.fillStyle="#222222";ctx.font="bold 28px system-ui";ctx.fillText("OarkieOS",pad,48);
+ ctx.fillStyle="#666666";ctx.font="15px system-ui";ctx.fillText(r.name+" · "+shop.shop.name,pad,77);
+ ctx.fillStyle="#777777";ctx.font="12px system-ui";ctx.fillText(bdDate(Date.now())+" · page "+(page+1)+" / "+pages+" · "+r.rows.length+" matching rows",pad,101);
+ const y0=121;ctx.fillStyle="#ededed";ctx.fillRect(pad,y0,width-pad*2,rh);
  function write(row,y,bold){
    ctx.font=(bold?"bold ":"")+"12px system-ui";
    for(let i=0;i<r.columns.length;i++){
      const x=pad+i*colWidth+8;
      let value=String(row[i]??"");
      while(value.length>3&&ctx.measureText(value).width>colWidth-18)value=value.slice(0,-2)+"…";
-     ctx.fillStyle=bold?"#324b30":"#354437";
+     ctx.fillStyle=bold?"#222222":"#333333";
      ctx.fillText(value,x,y+23);
    }
  }
  write(r.columns,y0,true);
  rows.forEach((row,i)=>{
    const y=y0+(i+1)*rh;
-   if(i%2){ctx.fillStyle="#f7faf6";ctx.fillRect(pad,y,width-pad*2,rh);}
+   if(i%2){ctx.fillStyle="#f7f7f7";ctx.fillRect(pad,y,width-pad*2,rh);}
    write(row,y,false);
  });
- canvas.toBlob(blob=>{
-   if(blob)download(reportFilename(".png"),blob);
-   else {error="PNG export failed; try CSV instead.";render();}
- },"image/png");
+ const blob=await new Promise((resolve,reject)=>canvas.toBlob(image=>image?resolve(image):reject(Error("Image export failed.")),"image/png"));
+ if(pages===1){download(reportFilename(".png"),blob);return;}
+ files["page-"+String(page+1).padStart(3,"0")+".png"]=new Uint8Array(await blob.arrayBuffer());
+ }
+ download(reportFilename("-images.zip"),zipFiles(files));
 }
 
 function content() {
@@ -882,6 +898,16 @@ app.addEventListener("click",async event=>{
   if(action==="go-pos"){window.location.assign("/pos.html");return;}
   if(action==="go-home"){window.location.assign("/");return;}
   if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
+  if(action==="return-slip"||action==="exchange-slip"){
+    try {
+      const entries=action==="return-slip"?suite().returns:suite().exchanges;
+      const entry=entries.find(item=>item.id===event.target.closest("[data-record]").dataset.record);
+      const original=sales.find(item=>item.id===entry?.saleId);
+      if(!original)throw new Error("Original receipt unavailable.");
+      printSelectedInvoice(adjustmentSlip(shop.shop,original,entry,suite().businessSettings),action+"-"+entry.saleSerial);
+    }catch(err){error=err.message;render();}
+    return;
+  }
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
   if(action==="invoice-preview"){invoicePopup=true;invoicePrinting=false;render();return;}
   if(action==="invoice-preview-close"){invoicePopup=false;invoicePrinting=false;render();return;}
@@ -892,6 +918,14 @@ app.addEventListener("click",async event=>{
       // Animation shows print intent only; no claim of physical printer success.
       render();
     }catch(e){invoicePrinting=false;error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-pdf"){
+    try{
+      const paper={thermal58:"58mm",thermal80:"80mm"}[invoiceTemplate]||"A4";
+      const type=invoiceTemplate,{receipt,blob}=await invoiceImageBlob();
+      download(type+"-"+receipt.serial+".pdf",await invoicePdf(blob,paper));
+    }catch(err){error=err.message;render();}
     return;
   }
   if(action==="invoice-png"){
@@ -909,9 +943,10 @@ app.addEventListener("click",async event=>{
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
   if(action==="sms-export"){downloadReminders();return;}
+  if(action==="report-xlsx"){download(reportFilename(".xlsx"),reportWorkbook(currentReport()));return;}
   if(action==="report-csv"){reportToCsv();return;}
   if(action==="report-print"){try{printReport();error="";}catch(e){error=e.message||String(e);render();}return;}
-  if(action==="report-png"){try{imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
+  if(action==="report-png"){try{await imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
   if(action.startsWith("sms-")){
     const person=suite().customers.find(x=>x.id===action.slice(4));
     if(!person||!person.phone||customerDue(suite(),person.id)<=0){error="No valid customer due and phone for this reminder.";render();return;}

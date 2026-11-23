@@ -24,6 +24,8 @@ const arows=(items,labels=["Group","Records","Amount BDT"])=>({
 const r=(id,section,name,columns,make)=>({id,section,name,columns,make});
 export const REPORTS=[
 /* SALES */
+r("sales-vat","Sales","VAT and shipping by invoice",["Date","Invoice","Subtotal BDT","Discount BDT","VAT BDT","Shipping BDT","Total BDT"],
+ c=>c.sales.map(s=>[fmtDate(s.created),s.serial,money(s.subtotal),money(s.discount),money(s.vat),money(s.shipping),money(s.total)])),
 r("sales-register","Sales","Sales invoice register",["Date","Invoice","Customer","Mode","Payment","Gross BDT","Refund BDT","Net BDT"],
  c=>c.sales.map(s=>[fmtDate(s.created),s.serial,s.customer||"Walk-in",s.mode,s.method,money(s.total),money(saleRefund(c.suite,s.id)),money(s.total-saleRefund(c.suite,s.id))])),
 r("sales-day","Sales","Daily sales",["Day","Invoices","Gross BDT"],
@@ -168,14 +170,14 @@ r("staff-profit","Profit estimates","Estimated gross profit by attributed staff"
  c=>arows(group(c.sales.filter(x=>c.suite.salesAttribution.some(a=>a.saleId===x.id)),x=>{
  const attribution=c.suite.salesAttribution.find(a=>a.saleId===x.id);
  return c.staffById[attribution?.staffId]?.name||"Unknown staff";
- },x=>x.total-x.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows),
+ },x=>x.total-(x.vat||0)-(x.shipping||0)-x.lines.reduce((sum,l)=>sum+Math.round(l.qty*(l.costAtSale??c.suite.catalog[l.id]?.cost??0)/1000),0))).rows),
 /* PROFIT ESTIMATES */
 r("profit-products","Profit estimates","Estimated product gross profit",["Product","Gross revenue BDT","Est. COGS BDT","Est. margin BDT"],
- c=>{const map=new Map();for(const l of lineList(c.sales)){const rec=map.get(l.id)||{name:l.name,revenue:0,cost:0};rec.revenue+=l.amount;rec.cost+=Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000);map.set(l.id,rec);}return [...map.values()].sort((a,b)=>b.revenue-a.revenue).map(x=>[x.name,money(x.revenue),money(x.cost),money(x.revenue-x.cost)]);}),
+ c=>{const map=new Map();for(const l of lineList(c.sales)){const rec=map.get(l.id)||{name:l.name,revenue:0,cost:0};rec.revenue+=l.amount;rec.cost+=Math.round(l.qty*(l.costAtSale??c.suite.catalog[l.id]?.cost??0)/1000);map.set(l.id,rec);}return [...map.values()].sort((a,b)=>b.revenue-a.revenue).map(x=>[x.name,money(x.revenue),money(x.cost),money(x.revenue-x.cost)]);}),
 r("profit-invoices","Profit estimates","Estimated invoice gross profit",["Invoice","Date","Sale BDT","Est. COGS BDT","Est. margin BDT"],
- c=>c.sales.map(s=>{const cost=s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0);return[s.serial,fmtDate(s.created),money(s.total),money(cost),money(s.total-cost)];})),
+ c=>c.sales.map(s=>{const cost=s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(l.costAtSale??c.suite.catalog[l.id]?.cost??0)/1000),0);return[s.serial,fmtDate(s.created),money(s.total),money(cost),money(s.total-(s.vat||0)-(s.shipping||0)-cost)];})),
 r("profit-month","Profit estimates","Estimated margin by sales month",["Month","Sales","Estimated margin BDT"],
- c=>arows(group(c.sales,s=>fmtDate(s.created).slice(0,7),s=>s.total-s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(c.suite.catalog[l.id]?.cost||0)/1000),0))).rows),
+ c=>arows(group(c.sales,s=>fmtDate(s.created).slice(0,7),s=>s.total-(s.vat||0)-(s.shipping||0)-s.lines.reduce((sum,l)=>sum+Math.round(l.qty*(l.costAtSale??c.suite.catalog[l.id]?.cost??0)/1000),0))).rows),
 /* E-COMMERCE — manually recorded orders, not connected marketplaces */
 r("online-register","E-commerce","Online order register",["Date","Customer","Channel","Product","Status","Courier","Order BDT"],
  c=>c.suite.onlineOrders.map(x=>[fmtDate(x.at),x.customer,x.channel,x.productName,x.status,x.courier,money(x.total)])),
@@ -203,10 +205,21 @@ r("online-gross-margin","E-commerce","Estimated merchandise margin online",["Dat
  c=>c.suite.onlineOrders.filter(x=>x.status==="Delivered").map(x=>{const cost=Math.round(x.qty*(c.suite.catalog[x.productId]?.cost||0)/1000);return[fmtDate(x.at),x.productName,money(x.total),money(cost),money(x.total-cost)];}))
 ];
 export function reportSections() {return [...new Set(REPORTS.map(r=>r.section))];}
-export function getReport(id,{shop,sales,backOffice}){
+export function getReport(id,{shop,sales,backOffice,from="",to=""}){
  const def=REPORTS.find(x=>x.id===id);
  if(!def)throw new Error("Unknown report.");
  const suite=ensureSuite(backOffice||shop.backOffice);
+ if(from||to){
+  const inRange=date=>(!from||date>=from)&&(!to||date<=to);
+  if(def.section==="Sales"||def.section==="Profit estimates"||id==="staff-sales")sales=sales.filter(x=>inRange(fmtDate(x.created)));
+  const sources=[
+   [/^return-/,"returns","at"],[/^exchange-/,"exchanges","at"],[/^purchase-(register|product|supplier|month)$/,"purchases","at"],
+   [/^purchase-return$/,"purchaseReturns","at"],[/^purchase-payments$/,"supplierPayments","at"],[/^customers-(credit|collections)$/,"customerLedger","at"],
+   [/^(expense|income)-/,"cashbook","at"],[/^account-transfers$/,"transfers","at"],[/^cash-close/,"cashClosings","date"],
+   [/^staff-attendance/,"attendance","date"],[/^staff-payroll-installments$/,"payrollPayments","at"]
+  ];
+  for(const [pattern,key,field] of sources)if(pattern.test(id))suite[key]=suite[key].filter(x=>inRange(field==="date"?x.date:fmtDate(x[field])));
+ }
  const ctx={shop,sales,suite,
   productById:Object.fromEntries(shop.products.map(x=>[x.id,x])),
   supplierById:Object.fromEntries(suite.suppliers.map(x=>[x.id,x])),
