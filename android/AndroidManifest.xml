@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.oarkie.pos.beta" android:versionCode="1" android:versionName="1.0-beta">
+ <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
+ <application android:label="OarkiePOS Beta" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+  <activity android:name=".RegisterActivity" android:exported="true">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>
