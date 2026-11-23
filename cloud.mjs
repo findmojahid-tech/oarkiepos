@@ -1,12 +1,27 @@
+import {remindersFromCsv} from "./reminder-batch.mjs";
+import {sharedRegister} from "./shared-register.mjs";
 import {parseBackupFile} from "./business-backup.mjs";
 const host="https://jydvvribrfheyxbvtodk.supabase.co";
 const key="sb_publishable_0l39Xrmp9OeRBWDzPpnWjA_unzD7RZ9";
 const el=id=>document.getElementById(id);
-let session=null, generation=0;
+let session=null, generation=0,refreshing=null;
+const sessionKey="oarkie.cloud.session";
+function saveSession(next){
+ session=next;
+ if(next)sessionStorage.setItem(sessionKey,JSON.stringify(next));else sessionStorage.removeItem(sessionKey);
+}
+async function refreshSession(){
+ if(!refreshing){
+  const current=session;
+  refreshing=request("/auth/v1/token?grant_type=refresh_token","POST",{refresh_token:current.refresh_token}).then(next=>{if(session===current)saveSession(next);}).finally(()=>refreshing=null);
+ }
+ return refreshing;
+}
 async function request(path,method="GET",body){
+ if(session&&!path.startsWith("/auth/")&&session.expires_at*1000<Date.now()+60000)await refreshSession();
  const response=await fetch(host+path,{method,cache:"no-store",headers:{apikey:key,"Content-Type":"application/json",...(session?{Authorization:"Bearer "+session.access_token}:{})},body:body===undefined?undefined:JSON.stringify(body)});
  const value=await response.text();const data=value?JSON.parse(value):null;
- if(!response.ok)throw Error(data?.msg||data?.message||data?.error_description||"Request failed");
+ if(!response.ok){const error=Error(data?.msg||data?.message||data?.error_description||"Request failed");error.definitive=Boolean(data?.code)&&response.status>=400&&response.status<500&&response.status!==401&&response.status!==403;throw error;}
  return data;
 }
 const api=(path,method,body)=>request("/rest/v1/"+path,method,body);
@@ -20,19 +35,23 @@ function action(form,fn){
 function row(list,label,caption,handler){
  const li=document.createElement("li"),button=document.createElement("button");li.append(label+" ");button.textContent=caption;button.onclick=async()=>{button.disabled=true;try{await handler();}catch(e){el("status").textContent=e.message;}finally{button.disabled=false;}};li.append(button);el(list).append(li);
 }
+const register=sharedRegister({api,action,el,row,user:()=>session?.user.id});
 async function refreshBusiness(){
+ register.close();smsBatch=[];el("smsPreview").replaceChildren();el("sendSms").reset();el("sendSms").hidden=true;el("messages").hidden=true;
  const version=++generation,b=el("business").value;
  for(const id of ["team","vault"])el(id).hidden=true;
  for(const id of ["members","copies"])el(id).replaceChildren();
  el("role").textContent="";if(!b)return;
  const role=await api("rpc/pos_role","POST",{b});if(version!==generation)return;
  el("role").textContent="Your role: "+role;
+ await register.open(b,role);if(version!==generation)return;
  if(role==="Owner"){
   const members=await api("pos_members?select=user_id,role&business_id=eq."+b);
   if(version!==generation)return;el("team").hidden=false;
   for(const member of members)row("members",member.user_id+" · "+member.role,"Remove access",async()=>{await api("pos_members?business_id=eq."+b+"&user_id=eq."+member.user_id,"DELETE");await refreshBusiness();});
  }
  if(["Owner","Admin"].includes(role)){
+  el("messages").hidden=false;await smsHistory(b);if(version!==generation)return;
   const copies=await api("pos_snapshots?select=id,created_at&business_id=eq."+b+"&order=created_at.desc");
   if(version!==generation)return;el("vault").hidden=false;
   for(const copy of copies)row("copies",new Date(copy.created_at).toLocaleString(),"Download",async()=>{
@@ -47,9 +66,9 @@ async function businesses(){
 action("login",async(data,mode)=>{
  const auth=await request(mode==="signup"?"/auth/v1/signup":"/auth/v1/token?grant_type=password","POST",Object.fromEntries(data));el("login").reset();
  if(!auth.access_token){el("status").textContent="Check your email to confirm your account, then sign in.";return;}
- session=auth;el("uid").textContent=auth.user.id;el("auth").hidden=true;el("account").hidden=false;await businesses();
+ saveSession(auth);el("uid").textContent=auth.user.id;el("auth").hidden=true;el("account").hidden=false;await businesses();
 });
-el("logout").onclick=async()=>{try{await request("/auth/v1/logout","POST");}finally{session=null;location.reload();}};
+el("logout").onclick=async()=>{try{await request("/auth/v1/logout","POST");}finally{saveSession(null);location.reload();}};
 action("create",async data=>{await api("pos_businesses","POST",{name:data.get("name").trim()});el("create").reset();await businesses();});
 el("business").onchange=()=>refreshBusiness().catch(e=>el("status").textContent=e.message);
 action("invite",async data=>{
@@ -64,3 +83,43 @@ action("upload",async data=>{
  if(!confirm("Upload the complete backup of "+summary.businessName+" to "+name+"? Owners and admins of this cloud business can download it."))return;
  await api("pos_snapshots","POST",{business_id:b,payload:backup});await refreshBusiness();el("status").textContent="Backup uploaded.";
 });
+
+let smsBatch=[];
+async function smsHistory(b){
+ const logs=await api("pos_sms_log?select=created_at,recipient,status,provider_code&business_id=eq."+b+"&order=created_at.desc&limit=50");
+ if(el("business").value!==b)return;
+ el("smsHistory").replaceChildren(...logs.map(x=>{
+  const item=document.createElement("li");item.textContent=new Date(x.created_at).toLocaleString()+" · "+x.recipient+" · "+x.status+(x.provider_code?" ("+x.provider_code+")":"");return item;
+ }));
+}
+action("reviewSms",async data=>{
+ const file=data.get("csv");if(file.size>250000)throw Error("Choose a CSV smaller than 250 KB.");
+ smsBatch=[];el("sendSms").hidden=true;el("smsPreview").replaceChildren();
+ const view=generation,review=remindersFromCsv(await file.text());if(view!==generation)return;
+ smsBatch=review;el("smsPreview").replaceChildren(...review.map(x=>{const item=document.createElement("li");item.textContent=x.phone+" · "+x.message;return item;}));el("sendSms").hidden=false;
+});
+action("sendSms",async data=>{
+ const b=el("business").value,view=generation,batch=smsBatch.slice();if(!batch.length)return;
+ if(!confirm("Submit "+batch.length+" reminders through your BulkSMSBD account?"))return;
+ const counts={};try{
+  for(const item of batch){
+   if(view!==generation)break;
+   const result=await request("/functions/v1/pos-send-reminder","POST",{...item,business:b,sender:data.get("sender"),providerKey:data.get("providerKey"),consent:data.get("consent")==="on"});
+   counts[result.status]=(counts[result.status]||0)+1;
+  }
+  if(view===generation)el("status").textContent=Object.entries(counts).map(([label,n])=>label+": "+n).join(" · ");
+ }finally{el("sendSms").elements.providerKey.value="";if(view===generation)await smsHistory(b);}
+});
+
+async function resumeAccount(){
+ const stored=sessionStorage.getItem(sessionKey);if(!stored)return;
+ try{
+  session=JSON.parse(stored);
+  if(session.expires_at*1000<Date.now()+60000)await refreshSession();
+  const identity=await request("/auth/v1/user");el("uid").textContent=identity.id;el("auth").hidden=true;el("account").hidden=false;await businesses();
+ }catch(error){
+  if(error.definitive){saveSession(null);}
+  el("status").textContent="Sign in to reopen your cloud business.";
+ }
+}
+resumeAccount();
