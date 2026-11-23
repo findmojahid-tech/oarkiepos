@@ -31,6 +31,13 @@ begin
  perform public.pos_record_event(b,gen_random_uuid(),'{"kind":"collection","party":"Buyer","amount":7000}');
  begin perform public.pos_record_event(b,gen_random_uuid(),'{"kind":"collection","party":"Buyer","amount":1001}');exception when raise_exception then rejected=true;end;
  if not rejected then raise exception 'Overcollection allowed';end if;
+ insert into public.pos_items(business_id,sku,name,price,stock) values(b,'C2','Cup',8000,2);
+ select id into item from public.pos_items where business_id=b and sku='C2';
+ event=gen_random_uuid();
+ select public.pos_exchange(b,event,t,'10000000-1111-4444-8888-000000000020',1,item,1,8000,'Cash',1475) into d from (select 1) fixture;
+ if (d->>'difference')::integer<>1475 then raise exception 'Exchange delta incorrect';end if;
+ perform public.pos_exchange(b,event,t,'10000000-1111-4444-8888-000000000020',1,item,1,8000,'Cash',1475);
+ if(select stock from public.pos_items where business_id=b and id=item)<>1 then raise exception 'Replacement stock mismatch';end if;
 end$$;
 select set_config('request.jwt.claim.sub','10000000-1111-4444-8888-000000000003',true);
 do $$begin if exists(select 1 from public.pos_items) or exists(select ticket_id from public.pos_tickets) then raise exception 'Cross-tenant read';end if;end$$;

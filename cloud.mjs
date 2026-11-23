@@ -84,6 +84,7 @@ action("upload",async data=>{
  await api("pos_snapshots","POST",{business_id:b,payload:backup});await refreshBusiness();el("status").textContent="Backup uploaded.";
 });
 
+const reminderGatewayActive=false;
 let smsBatch=[];
 async function smsHistory(b){
  const logs=await api("pos_sms_log?select=created_at,recipient,status,provider_code&business_id=eq."+b+"&order=created_at.desc&limit=50");
@@ -96,7 +97,7 @@ action("reviewSms",async data=>{
  const file=data.get("csv");if(file.size>250000)throw Error("Choose a CSV smaller than 250 KB.");
  smsBatch=[];el("sendSms").hidden=true;el("smsPreview").replaceChildren();
  const view=generation,review=remindersFromCsv(await file.text());if(view!==generation)return;
- smsBatch=review;el("smsPreview").replaceChildren(...review.map(x=>{const item=document.createElement("li");item.textContent=x.phone+" · "+x.message;return item;}));el("sendSms").hidden=false;
+ smsBatch=review;el("smsPreview").replaceChildren(...review.map(x=>{const item=document.createElement("li");item.textContent=x.phone+" · "+x.message;return item;}));el("sendSms").hidden=!reminderGatewayActive;if(!reminderGatewayActive)el("status").textContent="Reviewed. Gateway activation is pending. Use the offline reminder draft or CSV export.";
 });
 action("sendSms",async data=>{
  const b=el("business").value,view=generation,batch=smsBatch.slice();if(!batch.length)return;

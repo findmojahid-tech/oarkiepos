@@ -1,13 +1,18 @@
 name: Android beta
 on:
   push:
-    branches: [main, feature/shared-register-mobile]
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android-beta.yml']
+  pull_request:
     paths: ['android/**', '.github/workflows/android-beta.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -15,7 +20,20 @@ jobs:
           persist-credentials: false
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - run: bash android/build.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Publish installable beta
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-beta-${GITHUB_SHA:0:10}"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" android/build/OarkiePOS-beta.apk --target "$GITHUB_SHA" --prerelease --title "OarkiePOS Android beta" --notes "Android 7 or newer. Uses your regular browser for checkout and business data. Each beta build uses a test signature."
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          name: OarkiePOS-Android-beta
-          path: android/build/OarkiePOS-beta.apk
+          persist-credentials: false
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: bash android/build.sh
