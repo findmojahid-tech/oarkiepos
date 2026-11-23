@@ -10,7 +10,7 @@ const brand=(shop,s)=>'<div class="print-brand">'+
  '<div class="brand-details"><h2>'+e(shop.name)+(s.branch?' ('+e(s.branch)+')':'')+'</h2>'+
  (s.address?'<p>'+e(s.address)+'</p>':'')+(s.phone?'<p>Tel: '+e(s.phone)+'</p>':'')+'</div></div>';
 const table=(sale,challan)=>'<table class="invoice-items"><thead><tr><th>#</th><th>PRODUCT DESCRIPTION</th><th>QTY</th>'+(challan?'':'<th>PRICE</th><th>AMOUNT</th>')+'</tr></thead><tbody>'+
- sale.lines.map((l,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+e(l.name)+'</b>'+(l.sku?'<small>SKU: '+e(l.sku)+'</small>':'')+'</td><td>'+e(qty(l))+'</td>'+(challan?'':'<td>'+fmt(l.price)+'</td><td>'+fmt(l.amount)+'</td>')+'</tr>').join("")+'</tbody></table>';
+ sale.lines.map((l,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+e(l.name)+'</b>'+(l.itemDiscount?'<small>Item discount: '+fmt(l.itemDiscount)+'</small>':'')+(l.sku?'<small>SKU: '+e(l.sku)+'</small>':'')+'</td><td>'+e(qty(l))+'</td>'+(challan?'':'<td>'+fmt(l.price)+'</td><td>'+fmt(l.amount)+'</td>')+'</tr>').join("")+'</tbody></table>';
 const signatures=s=>'<div class="doc-signatures"><div>RECEIVED BY</div><div><b>'+e(s.author||"CASHIER")+'</b><span>PREPARED / DELIVERED BY</span></div><div><b>'+e(s.authorized||"AUTHORIZED")+'</b><span>AUTHORIZED</span></div></div>';
 function a4Header(shop,s,challan){
  const logo=s.logoDataUrl&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(s.logoDataUrl)&&s.logoDataUrl.length<300000

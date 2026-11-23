@@ -40,3 +40,41 @@ export function reportWorkbook(report){
   "xl/worksheets/sheet1.xml":'<worksheet xmlns="'+sheet+'"><sheetData>'+rows+'</sheetData></worksheet>'
  });
 }
+
+// Embed the existing invoice raster once. Each PDF page clips the next vertical
+// section so a long invoice keeps its paper width and remains legible.
+export function jpegPdf(jpeg,width,height,paper="A4"){
+ const points=72/25.4;
+ const pageWidth=paper==="58mm"?58*points:paper==="80mm"?80*points:210*points;
+ const scaled=height*pageWidth/width;
+ const pageHeight=paper==="A4"?297*points:Math.min(scaled,14400);
+ const pages=Math.max(1,Math.ceil(scaled/pageHeight));
+ const chunks=[],offsets=[0];let length=0;
+ function append(value){const data=typeof value==="string"?utf8.encode(value):value;chunks.push(data);length+=data.length;}
+ function object(id,parts){offsets[id]=length;append(id+" 0 obj\n");for(const part of parts)append(part);append("\nendobj\n");}
+ append("%PDF-1.4\n");
+ object(1,["<< /Type /Catalog /Pages 2 0 R >>"]);
+ object(2,["<< /Type /Pages /Count "+pages+" /Kids ["+Array.from({length:pages},(_,i)=>(4+i*2)+" 0 R").join(" ")+"] >>"]);
+ object(3,["<< /Type /XObject /Subtype /Image /Width "+width+" /Height "+height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+jpeg.length+" >>\nstream\n",jpeg,"\nendstream"]);
+ for(let i=0;i<pages;i++){
+  const id=4+i*2;
+  object(id,["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pageWidth+" "+pageHeight+"] /Resources << /XObject << /Invoice 3 0 R >> >> /Contents "+(id+1)+" 0 R >>"]);
+  const draw="q "+pageWidth+" 0 0 "+scaled+" 0 "+(pageHeight*(i+1)-scaled)+" cm /Invoice Do Q";
+  object(id+1,["<< /Length "+draw.length+" >>\nstream\n"+draw+"\nendstream"]);
+ }
+ const start=length;
+ append("xref\n0 "+offsets.length+"\n0000000000 65535 f \n");
+ for(const pos of offsets.slice(1))append(String(pos).padStart(10,"0")+" 00000 n \n");
+ append("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");
+ return new Blob(chunks,{type:"application/pdf"});
+}
+export async function invoicePdf(png,paper){
+ const bitmap=await createImageBitmap(png);
+ try{
+  const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const context=canvas.getContext("2d");if(!context)throw Error("PDF export unavailable.");
+  context.fillStyle="#fff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0);
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(data=>data?resolve(data):reject(Error("Could not encode invoice.")),"image/jpeg",0.96));
+  return jpegPdf(new Uint8Array(await blob.arrayBuffer()),canvas.width,canvas.height,paper);
+ }finally{bitmap.close();}
+}

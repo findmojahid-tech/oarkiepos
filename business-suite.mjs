@@ -1,4 +1,4 @@
-import {reportWorkbook} from "./document-downloads.mjs";
+import {invoicePdf,reportWorkbook} from "./document-downloads.mjs";
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
@@ -264,7 +264,7 @@ function invoiceStudioModal(){
   '<div class="invoice-modal-header"><div><strong>Invoice & Print</strong><span>Preview before printing · Black & white</span></div>'+
   button("Close preview","invoice-preview-close","quiet")+'</div>'+
   '<div class="invoice-modal-controls">'+select("Document template","popupInvoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
-  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+button("Share image","invoice-share")+button("Save PDF via print","invoice-print")+'</div>'+
+  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+button("Share image","invoice-share")+button("Download PDF","invoice-pdf")+'</div>'+
   '<div class="printer-animation '+(invoicePrinting?"printing":"")+'" aria-label="Illustrated printer showing a receipt emerging">'+
   '<div class="printer-body"><span class="printer-light"></span><span class="printer-slot"></span></div><div class="printer-paper"><span>OARKIEOS</span><i></i><i></i><i></i><i></i></div>'+
   '<p>Animated preview only — printing is handled by your browser and printer.</p></div>'+
@@ -903,6 +903,14 @@ app.addEventListener("click",async event=>{
       // Animation shows print intent only; no claim of physical printer success.
       render();
     }catch(e){invoicePrinting=false;error=e.message||String(e);render();}
+    return;
+  }
+  if(action==="invoice-pdf"){
+    try{
+      const paper={thermal58:"58mm",thermal80:"80mm"}[invoiceTemplate]||"A4";
+      const type=invoiceTemplate,{receipt,blob}=await invoiceImageBlob();
+      download(type+"-"+receipt.serial+".pdf",await invoicePdf(blob,paper));
+    }catch(err){error=err.message;render();}
     return;
   }
   if(action==="invoice-png"){
