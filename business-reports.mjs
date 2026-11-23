@@ -205,10 +205,21 @@ r("online-gross-margin","E-commerce","Estimated merchandise margin online",["Dat
  c=>c.suite.onlineOrders.filter(x=>x.status==="Delivered").map(x=>{const cost=Math.round(x.qty*(c.suite.catalog[x.productId]?.cost||0)/1000);return[fmtDate(x.at),x.productName,money(x.total),money(cost),money(x.total-cost)];}))
 ];
 export function reportSections() {return [...new Set(REPORTS.map(r=>r.section))];}
-export function getReport(id,{shop,sales,backOffice}){
+export function getReport(id,{shop,sales,backOffice,from="",to=""}){
  const def=REPORTS.find(x=>x.id===id);
  if(!def)throw new Error("Unknown report.");
  const suite=ensureSuite(backOffice||shop.backOffice);
+ if(from||to){
+  const inRange=date=>(!from||date>=from)&&(!to||date<=to);
+  if(def.section==="Sales"||def.section==="Profit estimates"||id==="staff-sales")sales=sales.filter(x=>inRange(fmtDate(x.created)));
+  const sources=[
+   [/^return-/,"returns","at"],[/^exchange-/,"exchanges","at"],[/^purchase-(register|product|supplier|month)$/,"purchases","at"],
+   [/^purchase-return$/,"purchaseReturns","at"],[/^purchase-payments$/,"supplierPayments","at"],[/^customers-(credit|collections)$/,"customerLedger","at"],
+   [/^(expense|income)-/,"cashbook","at"],[/^account-transfers$/,"transfers","at"],[/^cash-close/,"cashClosings","date"],
+   [/^staff-attendance/,"attendance","date"],[/^staff-payroll-installments$/,"payrollPayments","at"]
+  ];
+  for(const [pattern,key,field] of sources)if(pattern.test(id))suite[key]=suite[key].filter(x=>inRange(field==="date"?x.date:fmtDate(x[field])));
+ }
  const ctx={shop,sales,suite,
   productById:Object.fromEntries(shop.products.map(x=>[x.id,x])),
   supplierById:Object.fromEntries(suite.suppliers.map(x=>[x.id,x])),
