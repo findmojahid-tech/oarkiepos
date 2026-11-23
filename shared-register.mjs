@@ -130,6 +130,14 @@ export function sharedRegister({api,el,action,row,user}){
  el("downloadSummary").onclick=()=>{
   if(!summary)return;const url=URL.createObjectURL(reportWorkbook(summary)),a=document.createElement("a");a.href=url;a.download="shared-invoice-report.xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
  };
+ action("historySearch",async data=>{
+  const b=business,v=version,serial=Number(data.get("serial"));
+  if(!Number.isSafeInteger(serial)||serial<1)throw Error("Enter the original invoice number.");
+  const records=await api("pos_imported_invoices?select=receipt&business_id=eq."+b+"&serial=eq."+serial);
+  if(v!==version)return;
+  if(!records.length)throw Error("No imported invoice with this number in this business.");
+  showReceipt(records[0].receipt);el("invoicePaper").scrollIntoView({block:"start"});
+ });
  action("newProduct",async data=>{await api("pos_items","POST",{business_id:business,name:data.get("name").trim(),sku:data.get("sku").trim(),price:cents(data.get("price")),stock:Number(data.get("stock"))});el("newProduct").reset();await refresh();});
  action("addLine",async data=>{
   const search=el("lookup").value.trim().toLowerCase(),product=catalog.find(x=>x.sku.toLowerCase()===search)||catalog.find(x=>x.name.toLowerCase()===search);
@@ -162,6 +170,6 @@ export function sharedRegister({api,el,action,row,user}){
  el("reloadShared").onclick=()=>refresh().catch(e=>status(e.message));
  return {
   close(){++version;clearInterval(timer);summary=null;el("summaryResult").textContent="";el("downloadSummary").hidden=true;role=business="";catalog=[];cart=[];el("invoicePaper").replaceChildren();el("shared").hidden=true;el("settle").reset();el("addLine").reset();},
-  async open(b,r){business=b;role=r;el("exchange").hidden=!["Owner","Admin","Manager"].includes(role);el("recoverExchange").hidden=!localStorage.getItem(key()+".exchange");el("recoverEvent").hidden=!localStorage.getItem(key()+".operation");el("sharedSummary").hidden=!["Owner","Admin","Manager","Accountant"].includes(role);const day=new Date(Date.now()+21600000).toISOString().slice(0,10);el("summaryFrom").value=el("summaryTo").value=day;el("shared").hidden=false;el("operation").elements.kind.replaceChildren(...Object.entries(operations).filter(([,entry])=>entry[1].split(" ").includes(r)).map(([k,entry])=>new Option(entry[0],k)));fields();el("newProduct").hidden=!["Owner","Admin","Manager"].includes(role);el("sell").hidden=!canSell();drawCart();await refresh();if(b===business)timer=setInterval(()=>{if(!document.hidden)refresh().catch(e=>status(e.message));},15000);}
+  async open(b,r){business=b;role=r;el("exchange").hidden=!["Owner","Admin","Manager"].includes(role);el("recoverExchange").hidden=!localStorage.getItem(key()+".exchange");el("recoverEvent").hidden=!localStorage.getItem(key()+".operation");el("historySearch").hidden=!["Owner","Admin","Manager","Accountant"].includes(role);el("sharedSummary").hidden=!["Owner","Admin","Manager","Accountant"].includes(role);const day=new Date(Date.now()+21600000).toISOString().slice(0,10);el("summaryFrom").value=el("summaryTo").value=day;el("shared").hidden=false;el("operation").elements.kind.replaceChildren(...Object.entries(operations).filter(([,entry])=>entry[1].split(" ").includes(r)).map(([k,entry])=>new Option(entry[0],k)));fields();el("newProduct").hidden=!["Owner","Admin","Manager"].includes(role);el("sell").hidden=!canSell();drawCart();await refresh();if(b===business)timer=setInterval(()=>{if(!document.hidden)refresh().catch(e=>status(e.message));},15000);}
  };
 }

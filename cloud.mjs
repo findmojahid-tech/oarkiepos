@@ -54,6 +54,7 @@ async function refreshBusiness(){
   el("messages").hidden=false;await smsHistory(b);if(version!==generation)return;
   const copies=await api("pos_snapshots?select=id,created_at&business_id=eq."+b+"&order=created_at.desc");
   if(version!==generation)return;el("vault").hidden=false;
+  el("openingCopy").replaceChildren(...copies.map(x=>new Option(new Date(x.created_at).toLocaleString(),x.id)));el("importBackup").hidden=!copies.length;
   for(const copy of copies)row("copies",new Date(copy.created_at).toLocaleString(),"Download",async()=>{
    const [record]=await api("pos_snapshots?select=payload&business_id=eq."+b+"&id=eq."+copy.id);
    const url=URL.createObjectURL(new Blob([JSON.stringify(record.payload)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="oarkie-"+copy.id+".posora.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -76,6 +77,17 @@ action("invite",async data=>{
  const b=el("business").value;const resource="pos_members?business_id=eq."+b+"&user_id=eq."+user;
  const exists=await api(resource+"&select=user_id");if(exists.length)await api(resource,"PATCH",{role:data.get("role")});else await api("pos_members","POST",{business_id:b,user_id:user,role:data.get("role")});
  await refreshBusiness();
+});
+action("importBackup",async()=>{
+ const b=el("business").value,snapshot=el("openingCopy").value,view=generation;
+ const result=await api("rpc/pos_import_register","POST",{b,snapshot,preview:true});
+ if(view!==generation)return;
+ if(result.imported){el("status").textContent="This backup has already been imported.";return;}
+ const target=el("business").selectedOptions[0].textContent;
+ const message="Open "+target+" from the backup of "+result.business+"?\n"+result.products+" products and "+result.receipts+" archived invoices. "+result.skipped+" products stay in the backup. First new invoice: "+result.nextSerial+".";
+ if(!confirm(message))return;
+ await api("rpc/pos_import_register","POST",{b,snapshot,preview:false});if(view!==generation)return;
+ await refreshBusiness();el("status").textContent="Opening stock and invoice history imported.";
 });
 action("upload",async data=>{
  const b=el("business").value,name=el("business").selectedOptions[0].textContent;
