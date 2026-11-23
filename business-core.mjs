@@ -216,7 +216,7 @@ export function recordReturn(state, suite, sale, details) {
   const qty = milli(details.quantity, line.unit);
   if (qty > returnableQty(suite, sale, line.id)) throw new Error("Return quantity exceeds unsurrendered quantity.");
   const refund = cents(details.refund);
-  const maxLineRefund = Math.round(line.amount * qty / line.qty * (sale.subtotal ? sale.total / sale.subtotal : 0));
+  const maxLineRefund = Math.round(line.amount * qty / line.qty * (sale.subtotal ? (sale.total-(sale.shipping||0)) / sale.subtotal : 0));
   if (refund > maxLineRefund + 1) throw new Error("Refund exceeds the adjusted value of returned items.");
   if (refund > sale.total - saleRefund(suite, sale.id)) throw new Error("Refund exceeds remaining invoice payment.");
   if (!refund && details.restock !== false) throw new Error("Enter an explicit refund amount (or mark as damaged and zero refund).");
@@ -253,7 +253,7 @@ export function recordExchange(state,suite,sale,d) {
  const restock=d.restock!==false;
  if(restock && (!originalProduct||originalProduct.stock===null))throw new Error("Original item cannot be restocked. Select damaged/no restock.");
  if(restock&&originalProduct.stock+returnQty>999999999)throw new Error("Restocking would exceed capacity.");
- const ratio=Number(sale.subtotal)>0 ? Math.min(1,(Number(sale.subtotal)-Number(sale.discount||0))/Number(sale.subtotal)) : 1;
+ const ratio=Number(sale.subtotal)>0 ? (Number(sale.subtotal)-Number(sale.discount||0)+Number(sale.vat||0))/Number(sale.subtotal) : 1;
  const oldValue=Math.round(original.amount*returnQty/original.qty*ratio);
  const newValue=Math.round(replacement.price*newQty/1000);
  const difference=newValue-oldValue;

@@ -27,7 +27,7 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
  if(!["invoice","challan","thermal58","thermal80"].includes(type))throw new Error("Unknown invoice type.");
  const thermal=type.startsWith("thermal"),challan=type==="challan";
  const W=thermal?(type==="thermal58"?440:560):1120;
- const H=thermal?(450+sale.lines.length*88+220):Math.max(1520,900+sale.lines.length*82);
+ const H=thermal?(1200+sale.lines.length*88):Math.max(1520,1230+sale.lines.length*82);
  const canvas=document.createElement("canvas"),scale=2;
  canvas.width=W*scale;canvas.height=H*scale;
  const c=canvas.getContext("2d");
@@ -45,7 +45,7 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
  };
  const header=async()=>{
   if(s.logoDataUrl&&/^data:image\/(png|jpeg|webp);base64,/.test(s.logoDataUrl)&&s.logoDataUrl.length<300000){
-   try{const img=new Image();img.src=s.logoDataUrl;await img.decode();const x=thermal?W/2-45:margin;const y=thermal?30:58;c.drawImage(img,x,y,thermal?90:95,thermal?90:95);}catch{}
+   try{const img=new Image();img.src=s.logoDataUrl;await img.decode();const x=thermal?W/2-45:margin;const y=thermal?30:58;c.save();c.filter="grayscale(1)";c.drawImage(img,x,y,thermal?90:95,thermal?90:95);c.restore();}catch{}
   }else{
    const x=thermal?W/2-42:margin,y=thermal?30:58;
    rect(x,y,thermal?84:95,thermal?84:95,"#fff","#111");text(t(shop.name).slice(0,1).toUpperCase(),x+42,y+62,"bold 58px Arial","#111","center");
@@ -76,6 +76,7 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
   }
   text("Subtotal",margin,y,"20px Arial");text(money(sale.subtotal??sale.total),W-margin,y,"bold 20px Arial","#111","right");y+=34;
   if(sale.discount){text("Discount",margin,y,"20px Arial");text("−"+money(sale.discount),W-margin,y,"bold 20px Arial","#111","right");y+=30;}
+  for(const [label,charge] of [["VAT",sale.vat],["Shipping",sale.shipping]])if(charge){text(label,margin,y,"20px Arial");text(money(charge),W-margin,y,"bold 20px Arial","#111","right");y+=30;}
   line(margin,y,W-margin,y,4);y+=45;
   text("THIS BILL",margin,y,"bold 27px Arial");text(money(sale.total),W-margin,y,"bold 27px Arial","#111","right");y+=36;
   line(margin,y,W-margin,y);y+=46;
@@ -131,6 +132,7 @@ export async function renderInvoiceImage(shop,sale,s={},refund=0,type="invoice")
    rect(margin,y+57,inner*.52,125,"#fafafa","#ccc");text("REMARKS & NOTES",margin+14,y+87,"bold 18px Arial");
    text(fit(sale.notes||s.notes||"",inner*.48-28,"17px Arial"),margin+14,y+121,"17px Arial","#555");
    text("Subtotal",left,y,"21px Arial","#666");text(money(sale.subtotal??sale.total),right,y,"bold 22px Arial","#111","right");y+=43;
+   for(const [label,charge] of [["Discount",-(sale.discount||0)],["VAT",sale.vat],["Shipping",sale.shipping]])if(charge){text(label,left,y,"20px Arial");text(money(charge),right,y,"bold 20px Arial","#111","right");y+=36;}
    rect(left-12,y-24,right-left+12,62,"#ededed",null);text("THIS BILL",left,y+15,"bold 22px Arial");text(money(sale.total),right-10,y+15,"bold 24px Arial","#111","right");y+=78;
    text("Paid",left,y,"20px Arial","#777");text(money(sale.paid??sale.total),right,y,"bold 20px Arial","#111","right");y+=40;
    text("Due",left,y,"20px Arial","#777");text(money(Math.max(0,sale.total-(sale.paid??sale.total))),right,y,"bold 20px Arial","#111","right");

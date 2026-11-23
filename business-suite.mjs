@@ -1,3 +1,4 @@
+import {reportWorkbook} from "./document-downloads.mjs";
 import {
   ensureSuite, cents, milli, qtyText, amountText, supplierDue, customerDue, saleRefund,
   returnableQty, summarize, csv, download, makeId, listShops, readShop, readSales,
@@ -8,7 +9,7 @@ import {
 } from "./business-core.mjs";
 import { REPORTS, getReport } from "./business-reports.mjs";
 import {invoiceMarkup, drawInvoiceImage, printInvoice} from "./invoice-render.mjs";
-import {INVOICE_TYPES, renderInvoiceTemplate} from "./invoice-templates.mjs";
+import {INVOICE_TYPES, adjustmentSlip, renderInvoiceTemplate} from "./invoice-templates.mjs";
 import {renderInvoiceImage} from "./invoice-export.mjs";
 import {parseBackupFile, restoreBusinessFromBackup} from "./business-backup.mjs";
 
@@ -263,7 +264,7 @@ function invoiceStudioModal(){
   '<div class="invoice-modal-header"><div><strong>Invoice & Print</strong><span>Preview before printing · Black & white</span></div>'+
   button("Close preview","invoice-preview-close","quiet")+'</div>'+
   '<div class="invoice-modal-controls">'+select("Document template","popupInvoiceTemplate",INVOICE_TYPES,invoiceTemplate,'data-invoice-template="1"')+
-  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+'</div>'+
+  button("Print document","invoice-print","primary")+button("Download image","invoice-png","secondary")+button("Share image","invoice-share")+button("Save PDF via print","invoice-print")+'</div>'+
   '<div class="printer-animation '+(invoicePrinting?"printing":"")+'" aria-label="Illustrated printer showing a receipt emerging">'+
   '<div class="printer-body"><span class="printer-light"></span><span class="printer-slot"></span></div><div class="printer-paper"><span>OARKIEOS</span><i></i><i></i><i></i><i></i></div>'+
   '<p>Animated preview only — printing is handled by your browser and printer.</p></div>'+
@@ -316,15 +317,15 @@ async function invoiceNativeShare(){
  if(!navigator.canShare({files:[file]}))throw new Error("This device does not support image-file sharing.");
  await navigator.share({files:[file],title:"OarkieOS invoice "+receipt.serial,text:"Invoice from "+shop.shop.name});
 }
-function printSelectedInvoice(){
+function printSelectedInvoice(markupOverride, titleOverride){
  const {receipt,refund,settings}=activeInvoice();
  const popup=window.open("","_blank");
  if(!popup)throw new Error("Pop-ups are blocked. Allow printing for this website.");
- const page=invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
+ const page=markupOverride?"A4":invoiceTemplate==="thermal58"?"58mm":invoiceTemplate==="thermal80"?"80mm":"A4";
  const sizes=page==="A4"?"size:A4;margin:10mm":"size:auto;margin:0";
- const markup=renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
+ const markup=markupOverride||renderInvoiceTemplate(shop.shop,receipt,settings,refund,invoiceTemplate);
  popup.document.open();
- popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+String(receipt.serial)+' · '+invoiceTemplate+'</title>'+
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(titleOverride||String(receipt.serial)+' · '+invoiceTemplate)+'</title>'+
  '<link rel="stylesheet" href="/invoice-print.css"><style>@page{'+sizes+'}body{margin:0;background:white!important}</style></head><body>'+markup+'</body></html>');
  popup.document.close();
  let invoked=false;
@@ -519,8 +520,8 @@ function returns() {
    "Refunds cannot exceed the original invoice or remaining returnable quantity. Refund disbursement must actually occur before recording.")+
   box("Exchange against an invoice",exchange,
    "Price difference is calculated using the original invoice's discount-adjusted item value and the current replacement selling price. Stock changes atomically.")+
-  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged"])))+
-  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account)])))+
+  box("Return history",rows(["Date","Invoice","Product","Qty","Refund","Disposition","Document"],s.returns.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName),qtyText(x.qty),amountText(x.refund),x.restock?"Restocked":"Damaged",button("Print return slip","return-slip","secondary",'data-record="'+safe(x.id)+'"')])))+
+  box("Exchange history",rows(["Date","Invoice","Returned","New product","Difference","Account","Document"],s.exchanges.slice(0,50).map(x=>[safe(date(x.at)),"#"+x.saleSerial,safe(x.productName)+" × "+qtyText(x.returnQty),safe(x.replacementName)+" × "+qtyText(x.newQty),(x.difference>=0?"+":"−")+amountText(Math.abs(x.difference)),safe(x.account),button("Print exchange slip","exchange-slip","secondary",'data-record="'+safe(x.id)+'"')])))+
   foot("Original POS receipts are immutable. The additional payment/refund is recorded separately; historical checkout totals are not rewritten.");
 }
 
@@ -618,7 +619,7 @@ function reports(){
  const th='<tr>'+report.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr>';
  const body=report.rows.slice(0,150).map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join("")+'</tr>').join("");
  const preview='<div class="table-wrap"><table class="report-preview"><thead>'+th+'</thead><tbody>'+body+'</tbody></table></div>';
- const nav='<div class="report-actions">'+button("Export Excel-compatible CSV","report-csv","primary")+
+ const nav='<div class="report-actions">'+button("Download Excel","report-xlsx","primary")+button("CSV","report-csv")+
    button("Print report","report-print","secondary")+button("Download report image","report-png","secondary")+'</div>';
  return metrics+box("Business report explorer",choice+filter+
    '<div class="report-heading"><div><strong>'+safe(report.name)+'</strong><small>'+safe(report.section)+' · '+num(report.rows.length)+' matching rows</small></div>'+nav+'</div>'+
@@ -640,12 +641,12 @@ function reportToCsv(){
 function printReport(){
  const r=currentReport(),popup=window.open("","_blank");
  if(!popup)throw new Error("Allow pop-ups to print your report.");
- const rows=r.rows.slice(0,500);
- const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#1d231c}h1{font-size:23px;margin:0 0 4px}p{color:#697669;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#e8f3e4;font-weight:700}th,td{padding:7px 8px;border:1px solid #d7e3d3;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
+ const rows=r.rows;
+ const style='@page{size:A4 landscape;margin:12mm}body{font:11px Arial,sans-serif;margin:20px;color:#202020}h1{font-size:23px;margin:0 0 4px}p{color:#626262;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:10px}th{background:#ededed;font-weight:700}th,td{padding:7px 8px;border:1px solid #dedede;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}';
  const table='<table><thead><tr>'+r.columns.map(c=>'<th>'+safe(c)+'</th>').join("")+'</tr></thead><tbody>'+
    rows.map(row=>'<tr>'+row.map(cell=>'<td>'+safe(cell)+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
  popup.document.open();
- popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+(r.rows.length>500?' · first 500 printed':'')+'</p>'+table+'</body></html>');
+ popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+safe(r.name)+'</title><style>'+style+'</style></head><body><h1>OarkieOS · '+safe(r.name)+'</h1><p>'+safe(shop.shop.name)+' · '+safe(bdDate(Date.now()))+' · '+r.rows.length+' matching rows'+'</p>'+table+'</body></html>');
  popup.document.close();popup.focus();
  popup.setTimeout(()=>{try{popup.print()}catch{}},450);
 }
@@ -882,6 +883,16 @@ app.addEventListener("click",async event=>{
   if(action==="go-pos"){window.location.assign("/pos.html");return;}
   if(action==="go-home"){window.location.assign("/");return;}
   if(action.startsWith("quick-")){tab=action.slice(6);error="";flash="";render();return;}
+  if(action==="return-slip"||action==="exchange-slip"){
+    try {
+      const entries=action==="return-slip"?suite().returns:suite().exchanges;
+      const entry=entries.find(item=>item.id===event.target.closest("[data-record]").dataset.record);
+      const original=sales.find(item=>item.id===entry?.saleId);
+      if(!original)throw new Error("Original receipt unavailable.");
+      printSelectedInvoice(adjustmentSlip(shop.shop,original,entry,suite().businessSettings),action+"-"+entry.saleSerial);
+    }catch(err){error=err.message;render();}
+    return;
+  }
   if(action==="invoice-legacy"){window.location.assign("/pos.html?view=orders");return;}
   if(action==="invoice-preview"){invoicePopup=true;invoicePrinting=false;render();return;}
   if(action==="invoice-preview-close"){invoicePopup=false;invoicePrinting=false;render();return;}
@@ -909,6 +920,7 @@ app.addEventListener("click",async event=>{
   if(action==="refresh"){await refresh();return;}
   if(action==="backup"){fullBackup();return;}
   if(action==="sms-export"){downloadReminders();return;}
+  if(action==="report-xlsx"){download(reportFilename(".xlsx"),reportWorkbook(currentReport()));return;}
   if(action==="report-csv"){reportToCsv();return;}
   if(action==="report-print"){try{printReport();error="";}catch(e){error=e.message||String(e);render();}return;}
   if(action==="report-png"){try{imageReport();error="";}catch(e){error=e.message||String(e);render();}return;}
