@@ -16,6 +16,22 @@ begin
  begin perform public.pos_checkout(b,gen_random_uuid(),c,'Cash','',0,0,0);exception when raise_exception then rejected=true;end;
  if not rejected or (select count(ticket_id) from public.pos_tickets where business_id=b)<>1 then raise exception 'Oversell check failed';end if;
 end$$;
+select set_config('request.jwt.claim.sub','10000000-1111-4444-8888-000000000001',true);
+do $$
+declare b uuid='10000000-1111-4444-8888-000000000010'; item uuid='10000000-1111-4444-8888-000000000020'; t uuid; event uuid=gen_random_uuid(); d jsonb; rejected boolean=false;
+begin
+ select ticket_id into strict t from public.pos_tickets where business_id=b;
+ d=jsonb_build_object('kind','return','product',item,'ticket',t,'quantity',1,'amount',6000);
+ perform public.pos_record_event(b,event,d);perform public.pos_record_event(b,event,d);
+ if(select stock from public.pos_items where business_id=b and id=item)<>2 then raise exception 'Stock after return';end if;
+ perform public.pos_record_event(b,gen_random_uuid(),jsonb_build_object('kind','purchase','product',item,'quantity',4,'amount',12000,'party','Supplier'));
+ perform public.pos_record_event(b,gen_random_uuid(),jsonb_build_object('kind','purchase_return','product',item,'quantity',1,'amount',3000,'party','Supplier'));
+ if(select stock from public.pos_items where business_id=b and id=item)<>5 then raise exception 'Purchase stock';end if;
+ perform public.pos_record_event(b,gen_random_uuid(),'{"kind":"customer_due","party":"Buyer","amount":8000}');
+ perform public.pos_record_event(b,gen_random_uuid(),'{"kind":"collection","party":"Buyer","amount":7000}');
+ begin perform public.pos_record_event(b,gen_random_uuid(),'{"kind":"collection","party":"Buyer","amount":1001}');exception when raise_exception then rejected=true;end;
+ if not rejected then raise exception 'Overcollection allowed';end if;
+end$$;
 select set_config('request.jwt.claim.sub','10000000-1111-4444-8888-000000000003',true);
 do $$begin if exists(select 1 from public.pos_items) or exists(select ticket_id from public.pos_tickets) then raise exception 'Cross-tenant read';end if;end$$;
 rollback;
