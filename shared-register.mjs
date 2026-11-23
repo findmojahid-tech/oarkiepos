@@ -12,7 +12,7 @@ function cents(input){
  return Math.round(Number(value)*100);
 }
 export function sharedRegister({api,el,action,row,user}){
- let business="",role="",catalog=[],cart=[],version=0,timer;
+ let business="",role="",catalog=[],recent=[],cart=[],version=0,timer;
  const status=msg=>el("status").textContent=msg;
  const canSell=()=>["Owner","Admin","Manager","Cashier"].includes(role);
  const key=()=>["oarkie.pending",user(),business].join(".");
@@ -41,7 +41,13 @@ export function sharedRegister({api,el,action,row,user}){
   }
   const tickets=await api("pos_tickets?select=serial,receipt&business_id=eq."+b+"&order=serial.desc&limit=30");
   const journal=await api("pos_journal?business_id=eq."+b+"&select=created_at,kind,amount,party,note,quantity&order=created_at.desc&limit=50");
-  if(v!==version)return;catalog=items;
+  if(v!==version)return;catalog=items;recent=tickets.map(x=>x.receipt);
+  const xf=el("exchange"),previous=xf.elements.invoice.value,rep=xf.elements.replacement.value;
+  xf.elements.invoice.replaceChildren(...recent.map(x=>new Option("INV-"+x.serial,x.id)));
+  if(recent.some(x=>x.id===previous))xf.elements.invoice.value=previous;
+  xf.elements.replacement.replaceChildren(...items.map(x=>new Option(x.name+" · "+taka(x.price),x.id)));
+  if(items.some(x=>x.id===rep))xf.elements.replacement.value=rep;
+  exchangeLines();
   el("journal").replaceChildren(...journal.map(entry=>{const li=document.createElement("li");li.textContent=[new Date(entry.created_at).toLocaleString(),operations[entry.kind]?.[0],entry.party,entry.kind==="attendance"?"":taka(entry.amount),entry.note].filter(Boolean).join(" · ");return li;}));
   const form=el("operation"),selectedProduct=form.elements.product.value,selectedTicket=form.elements.ticket.value;
   form.elements.product.replaceChildren(...items.map(x=>new Option(x.name+" · "+x.sku,x.id)));
@@ -51,6 +57,34 @@ export function sharedRegister({api,el,action,row,user}){
   el("catalogOptions").replaceChildren(...items.map(x=>new Option(x.name+" · "+x.stock+" pcs · "+taka(x.price),x.sku)));
   el("tickets").replaceChildren();for(const x of tickets)row("tickets","INV-"+String(x.serial).padStart(5,"0")+" · "+taka(x.receipt.total),"View invoice",()=>showReceipt(x.receipt));
  }
+ function exchangeLines(){
+  const f=el("exchange").elements,id=f.returned.value,sale=recent.find(x=>x.id===f.invoice.value);
+  f.returned.replaceChildren(...(sale?.lines||[]).map(l=>new Option(l.name,l.id)));
+  if(sale?.lines.some(x=>x.id===id))f.returned.value=id;
+ }
+ el("exchange").elements.invoice.onchange=exchangeLines;
+ async function finishExchange(payload){
+  const storage=key()+".exchange",b=business;
+  try{
+   const result=await api("rpc/pos_exchange","POST",payload);localStorage.removeItem(storage);
+   if(b===business){el("recoverExchange").hidden=true;showReceipt(result.receipt);status("Exchange recorded. Settlement: "+taka(result.difference));await refresh();}
+  }catch(e){if(e.definitive)localStorage.removeItem(storage);if(b===business)el("recoverExchange").hidden=!localStorage.getItem(storage);throw e;}
+ }
+ el("recoverExchange").onclick=()=>finishExchange(JSON.parse(localStorage.getItem(key()+".exchange"))).catch(e=>status(e.message));
+ action("exchange",async data=>{
+  const storage=key()+".exchange",saved=JSON.parse(localStorage.getItem(storage)||"null");if(saved){await finishExchange(saved);return;}
+  const b=business,sale=recent.find(x=>x.id===data.get("invoice")),line=sale?.lines.find(x=>x.id===data.get("returned")),item=catalog.find(x=>x.id===data.get("replacement"));
+  if(!sale||!line||!item||line.id===item.id)throw Error("Choose a different replacement item.");
+  const returned=Number(data.get("returnQty")),newQty=Number(data.get("newQty"));
+  const previous=await api("pos_journal?select=quantity&business_id=eq."+b+"&ticket=eq."+sale.id+"&product=eq."+line.id+"&kind=eq.return");
+  if(b!==business)return;
+  const before=previous.reduce((sum,x)=>sum+x.quantity,0),allocated=qty=>sale.subtotal?Math.round(line.price*qty*(sale.total-sale.shipping)/sale.subtotal):0;
+  if((before+returned)*1000>line.qty||newQty>item.stock)throw Error("Quantity exceeds remaining invoice or replacement stock.");
+  const credit=allocated(before+returned)-allocated(before),difference=item.price*newQty-credit;
+  if(!confirm((difference<0?"Refund ":difference>0?"Collect ":"Even exchange: ")+taka(Math.abs(difference))+" via "+data.get("account")+". Confirm settlement and record exchange?"))return;
+  const payload={b,event_id:crypto.randomUUID(),original_ticket:sale.id,returned:line.id,return_qty:returned,replacement:item.id,new_qty:newQty,expected_price:item.price,account_name:data.get("account"),expected_difference:difference};
+  localStorage.setItem(storage,JSON.stringify(payload));await finishExchange(payload);
+ });
  function fields(){
   const f=el("operation"),kind=f.elements.kind.value,stock=["purchase","purchase_return","return"].includes(kind);
   for(const [name,visible] of Object.entries({product:stock,quantity:stock,ticket:kind==="return",party:!["return","attendance"].includes(kind),amount:kind!=="attendance",account:kind!=="attendance"})){
@@ -128,6 +162,6 @@ export function sharedRegister({api,el,action,row,user}){
  el("reloadShared").onclick=()=>refresh().catch(e=>status(e.message));
  return {
   close(){++version;clearInterval(timer);summary=null;el("summaryResult").textContent="";el("downloadSummary").hidden=true;role=business="";catalog=[];cart=[];el("invoicePaper").replaceChildren();el("shared").hidden=true;el("settle").reset();el("addLine").reset();},
-  async open(b,r){business=b;role=r;el("recoverEvent").hidden=!localStorage.getItem(key()+".operation");el("sharedSummary").hidden=!["Owner","Admin","Manager","Accountant"].includes(role);const day=new Date(Date.now()+21600000).toISOString().slice(0,10);el("summaryFrom").value=el("summaryTo").value=day;el("shared").hidden=false;el("operation").elements.kind.replaceChildren(...Object.entries(operations).filter(([,entry])=>entry[1].split(" ").includes(r)).map(([k,entry])=>new Option(entry[0],k)));fields();el("newProduct").hidden=!["Owner","Admin","Manager"].includes(role);el("sell").hidden=!canSell();drawCart();await refresh();if(b===business)timer=setInterval(()=>{if(!document.hidden)refresh().catch(e=>status(e.message));},15000);}
+  async open(b,r){business=b;role=r;el("exchange").hidden=!["Owner","Admin","Manager"].includes(role);el("recoverExchange").hidden=!localStorage.getItem(key()+".exchange");el("recoverEvent").hidden=!localStorage.getItem(key()+".operation");el("sharedSummary").hidden=!["Owner","Admin","Manager","Accountant"].includes(role);const day=new Date(Date.now()+21600000).toISOString().slice(0,10);el("summaryFrom").value=el("summaryTo").value=day;el("shared").hidden=false;el("operation").elements.kind.replaceChildren(...Object.entries(operations).filter(([,entry])=>entry[1].split(" ").includes(r)).map(([k,entry])=>new Option(entry[0],k)));fields();el("newProduct").hidden=!["Owner","Admin","Manager"].includes(role);el("sell").hidden=!canSell();drawCart();await refresh();if(b===business)timer=setInterval(()=>{if(!document.hidden)refresh().catch(e=>status(e.message));},15000);}
  };
 }
